@@ -11,6 +11,8 @@
   // Beispiele mit Aufgabe: Lösung Schritt für Schritt aufdecken (sz = Anzahl gezeigter Schritte)
   let sz = $state(0);
   const alle = $derived(b.t === "beispiel" ? b.schritte.length : 0);
+  /** Zelle, die nur aus Zahl, Strich oder leer besteht (auch fett): solche Tabellen bleiben auf dem Handy echte Tabellen (Saldenliste, Bilanz) statt Karten */
+  const zahlig = (c: string | number) => typeof c === "number" || /^[\s*−–\-+.,\d€%]*$/.test(c);
 </script>
 
 {#if b.t === "text"}
@@ -51,8 +53,8 @@
 {:else if b.t === "tabelle"}
   <div class="tab">
     {#if b.titel}<span class="kopf tt">{@html mdZeile(b.titel)}</span>{/if}
-    <div class="tw"><table class:karten={b.kopf.length > 2 && b.zeilen.flat().filter((c) => typeof c === "number").length * 3 < b.zeilen.flat().length}><thead><tr>{#each b.kopf as k}<th>{@html mdZeile(k)}</th>{/each}</tr></thead>
-      <tbody>{#each b.zeilen as z}<tr>{#each z as c, ci}<td class:num={typeof c === "number"} data-k={(b.kopf[ci] ?? "").replace(/[*$\\]/g, "")}>{@html mdZeile(typeof c === "number" ? c.toLocaleString("de-DE") : c)}</td>{/each}</tr>{/each}</tbody></table></div>
+    <div class="tw"><table class:karten={b.kopf.length > 2 && b.zeilen.flat().filter(zahlig).length * 3 < b.zeilen.flat().length}><thead><tr>{#each b.kopf as k}<th>{@html mdZeile(k)}</th>{/each}</tr></thead>
+      <tbody>{#each b.zeilen as z}<tr>{#each z as c, ci}<td class:num={typeof c === "number" || (ci > 0 && zahlig(c) && c !== "")} data-k={(b.kopf[ci] ?? "").replace(/[*$\\]/g, "")}>{@html mdZeile(typeof c === "number" ? c.toLocaleString("de-DE") : c)}</td>{/each}</tr>{/each}</tbody></table></div>
   </div>
 {:else if b.t === "grafik"}
   <div class="gw"><Grafik g={b.g} {farbe} />{#if b.unter}<div class="md unter">{@html md(b.unter)}</div>{/if}</div>

@@ -71,6 +71,7 @@ function baustein(o: string, b: Baustein) {
 
 function frage(o: string, f: Frage, generiert = false) {
   formeln(o, f.frage); formeln(o, f.erkl); formeln(o, f.tipp);
+  (f.material ?? []).forEach((b) => baustein(o + " (Material)", b));
   if (!f.frage?.trim()) F(o, "Frage ohne Text");
   if (!generiert && !f.erkl && f.typ !== "karte" && f.typ !== "frei") W(o, "keine Erklärung");
   switch (f.typ) {
@@ -106,7 +107,7 @@ function frage(o: string, f: Frage, generiert = false) {
       if (!f.kopf?.length || !f.zeilen?.length) { F(o, "Tabelle ohne Kopf oder Zeilen"); break; }
       let ein = 0;
       f.zeilen.forEach((r, i) => { if (r.length !== f.kopf.length) F(o, `Zeile ${i + 1}: ${r.length} Zellen bei ${f.kopf.length} Spalten`);
-        for (const z of r) { if (typeof z === "string") { formeln(o, z); continue; } ein++;
+        for (const z of r) { if (typeof z === "string") { formeln(o, z); continue; } if ("leer" in z) continue; ein++;
           if ("z" in z) { if (!Number.isFinite(z.z)) F(o, "Zahl-Zelle ohne Zahl"); }
           else if ("w" in z) { if (!z.w?.trim()) F(o, "leere Einsetz-Zelle"); else formeln(o, z.w); }
           else if ("e" in z) { if (!z.e?.length || z.e.some((x) => !x?.trim())) F(o, "Eintipp-Zelle ohne Lösung"); }

@@ -3,8 +3,9 @@
   // modus „lernen“: sofort Rückmeldung mit Erklärung. modus „pruefung“: Antwort wird nur gespeichert.
   import Icon from "../Icon.svelte";
   import TabelleFrage from "./TabelleFrage.svelte";
+  import Baustein from "./Baustein.svelte";
   import { md, mdZeile } from "../../lib/lernen/md";
-  import { bewerten, de, eingaben, loesungText, teilpunkte, toleranz, zufall, type Antwort } from "../../lib/lernen/pruefen";
+  import { bewerten, de, gewertet, loesungText, teilpunkte, toleranz, zufall, type Antwort } from "../../lib/lernen/pruefen";
   import type { Frage } from "../../lib/lernen/typen";
   let { frage, modus = "lernen", seed = 1, onfertig }: { frage: Frage; modus?: "lernen" | "pruefung"; seed?: number; onfertig: (anteil: number, a: Antwort) => void } = $props();
 
@@ -90,6 +91,7 @@
 
 <div class="fk" class:ok={ergebnis?.anteil === 1} class:falsch={ergebnis && ergebnis.anteil < 1}>
   <div class="frage md">{@html md(frage.frage)}</div>
+  {#if frage.material?.length}<div class="material">{#each frage.material as b}<Baustein {b} farbe="#8B7CF7" />{/each}</div>{/if}
 
   {#if frage.typ === "mc"}
     {#if mehrere}<p class="hinweis">Mehrere Antworten sind richtig – wähle alle.</p>{/if}
@@ -169,7 +171,7 @@
       <div class="rueck" role="status">
         <b class="titel">{#if ergebnis.anteil === 1}<Icon name="check" size={18} />Richtig{:else}<Icon name="x" size={18} />Noch nicht{/if}</b>
         {#if frage.typ === "tabelle"}
-          {@const n = eingaben(frage).length}
+          {@const n = gewertet(frage)}
           {#if ergebnis.anteil < 1}<div class="md">{Math.round(ergebnis.anteil * n)} von {n} Feldern richtig. Die richtigen Einträge stehen grün unter deinen.</div>{/if}
         {:else if ergebnis.anteil < 1}<div class="md"><span class="muted">Richtig ist:</span> {@html mdZeile(richtigText)}</div>{/if}
         {#if frage.erkl}<div class="md erkl">{@html md(frage.erkl)}</div>{/if}
@@ -239,4 +241,6 @@
   .s0 { border-color: rgba(242, 122, 106, .5); } .s1 { border-color: rgba(231, 185, 74, .5); } .s2 { border-color: rgba(76, 195, 138, .6); }
   textarea.input { min-height: 120px; resize: vertical; font: inherit; line-height: 1.5; }
   @media (max-width: 560px) { .bs { grid-template-columns: 1fr; } .anw { padding: 0; } .bs__z { grid-template-columns: 1fr 96px; } }
+  /* Angaben zur Aufgabe (z. B. Saldenliste): kompakt, damit Aufgabe und Eingabe nah beieinander bleiben */
+  .material { display: grid; gap: 10px; font-size: .92em; }
 </style>

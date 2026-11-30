@@ -90,7 +90,7 @@
             <li class:fertig={g && w >= 0.75} class:halb={g && w < 0.75}>
               <a href={`#/o/lernen/${id}/${l.id}`}>
                 <span class="knoten">{#if g && w >= 0.75}<Icon name="check" size={14} />{:else if g}<i style="--w:{w}"></i>{/if}</span>
-                <span class="lt"><b>{#if l.art === "lerncheck"}<em class="lc">Lerncheck</em>{/if}{l.titel}</b><small>{l.dauer_min} Min. · {l.fragen.length} Fragen{l.generatoren?.length ? " · Rechentraining" : ""}{p?.geplant && !g ? ` · geplant ${tagKurz(p.geplant)}, ${uhr(p.geplant)}` : ""}{#if l.marken?.stern?.length && kurs.marken?.stern} · <em class="st" title="Sternfolien in dieser Lektion">★ {l.marken.stern.length}</em>{/if}</small></span>
+                <span class="lt"><b>{#if l.art === "lerncheck"}<em class="lc">Lerncheck</em>{:else if l.art === "uebung"}<em class="lc">Übung</em>{/if}{l.titel}</b><small>{l.dauer_min} Min. · {l.fragen.length} Fragen{l.generatoren?.length ? " · Rechentraining" : ""}{p?.geplant && !g ? ` · geplant ${tagKurz(p.geplant)}, ${uhr(p.geplant)}` : ""}{#if l.marken?.stern?.length && kurs.marken?.stern} · <em class="st" title="Sternfolien in dieser Lektion">★ {l.marken.stern.length}</em>{/if}</small></span>
                 <span class="lw num">{g ? Math.round(w * 100) + " %" : "neu"}</span>
               </a>
             </li>

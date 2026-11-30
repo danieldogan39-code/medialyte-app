@@ -2,7 +2,7 @@
   // Tabelle zum Selbstausfüllen: Zahlen und Begriffe eintippen, Begriffe aus dem Vorrat einsetzen.
   // Nach dem Prüfen wird jede Zelle einzeln grün oder rot, die richtige Lösung steht darunter.
   import { mdZeile } from "../../lib/lernen/md";
-  import { eingaben, istEingabe, vorratVon, zelleLoesung, zelleRichtig, zufall, type TabFrage } from "../../lib/lernen/pruefen";
+  import { eingaben, istEingabe, istPlatz, mussLeer, vorratVon, zelleLoesung, zelleRichtig, zufall, type TabFrage } from "../../lib/lernen/pruefen";
   let { frage, werte = $bindable([]), fertig = false, seed = 1 }: { frage: TabFrage; werte?: string[]; fertig?: boolean; seed?: number } = $props();
 
   const ein = $derived(eingaben(frage));
@@ -16,7 +16,7 @@
   $effect(() => { frage; belegt = {}; aktiv = null; });
 
   const frei = $derived(vorrat.filter((v) => !Object.values(belegt).includes(v.k)));
-  const naechsteLeere = (ab: number) => { for (let d = 1; d <= ein.length; d++) { const n = (ab + d) % ein.length; if ("w" in ein[n].z && belegt[n] === undefined) return n; } return null; };
+  const naechsteLeere = (ab: number) => { for (let d = 1; d <= ein.length; d++) { const n = (ab + d) % ein.length; if (istPlatz(ein[n].z) && belegt[n] === undefined) return n; } return null; };
   function zelle(n: number) {
     if (fertig) return;
     if (belegt[n] !== undefined) { const b = { ...belegt }; delete b[n]; belegt = b; setze(n, ""); aktiv = n; return; }
@@ -43,11 +43,11 @@
                 <td class="fest">{@html mdZeile(z)}</td>
               {:else}
                 {@const n = nr.get(`${i}/${j}`)!}
-                <td class="ein" class:r={fertig && richtig(n)} class:f={fertig && !richtig(n)}>
-                  {#if "w" in z}
+                <td class="ein" class:zn={!istPlatz(z) && ("z" in z || mussLeer(z))} class:r={fertig && richtig(n) && !mussLeer(z)} class:f={fertig && !richtig(n)}>
+                  {#if istPlatz(z)}
                     <button class="platz" class:an={aktiv === n} class:voll={belegt[n] !== undefined} onclick={() => zelle(n)} disabled={fertig} aria-label={werte[n] ? `Eintrag ${werte[n]} entfernen` : "Feld auswählen"}>{#if werte[n]}{@html mdZeile(werte[n])}{:else}<i>einsetzen</i>{/if}</button>
                   {:else}
-                    <input class="input" class:num={"z" in z} inputmode={"z" in z ? "decimal" : "text"} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={"z" in z ? "0" : "…"} value={werte[n] ?? ""} oninput={(e) => setze(n, e.currentTarget.value)} disabled={fertig} />
+                    <input class="input" class:num={"z" in z || mussLeer(z)} inputmode={"z" in z || mussLeer(z) ? "decimal" : "text"} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={"z" in z || mussLeer(z) ? "0" : "…"} value={werte[n] ?? ""} oninput={(e) => setze(n, e.currentTarget.value)} disabled={fertig} />
                   {/if}
                   {#if fertig && !richtig(n)}<small class="loes">{@html mdZeile(zelleLoesung(z))}</small>{/if}
                 </td>
@@ -77,6 +77,8 @@
   td { padding: 7px 10px; border-top: 1px solid var(--line); vertical-align: middle; }
   .fest { color: var(--text-2); line-height: 1.4; }
   .ein { min-width: 108px; }
+  /* Zahlenspalten nur so breit wie nötig – der Platz gehört den Begriffen */
+  .ein.zn { width: 124px; }
   .ein .input { width: 100%; min-width: 86px; height: 36px; padding: 0 9px; }
   .ein .input.num { text-align: right; font-variant-numeric: tabular-nums; }
   .platz { width: 100%; min-height: 36px; padding: 6px 9px; border-radius: 10px; border: 1px dashed rgba(203, 215, 235, .28); background: transparent; color: var(--text); font: inherit; font-size: .88rem; text-align: left; line-height: 1.3; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
@@ -97,7 +99,7 @@
     table { font-size: .82rem; } th, td { padding: 6px 5px; } th { font-size: .66rem; letter-spacing: .03em; white-space: normal; vertical-align: bottom; }
     .ein .input.num { max-width: 104px; }
     th:first-child, td:first-child { padding-left: 8px; } th:last-child, td:last-child { padding-right: 8px; }
-    .ein { min-width: 74px; } .ein .input { min-width: 62px; padding: 0 6px; } .platz { padding: 6px 7px; font-size: .82rem; }
+    .ein { min-width: 74px; } .ein.zn { width: 92px; } .ein .input { min-width: 62px; padding: 0 6px; } .platz { padding: 6px 7px; font-size: .82rem; }
     .breit td:first-child { max-width: 118px; }
     /* schmale Tabellen sollen ganz aufs Handy passen: lange Wörter (Personengesellschaft …) dürfen mit Trennstrich umbrechen, statt die Tabelle aus dem Bild zu schieben */
     .tf:not(.breit) td, .tf:not(.breit) th { overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }

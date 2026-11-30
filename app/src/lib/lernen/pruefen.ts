@@ -34,13 +34,18 @@ export const istEingabe = (z: Zelle): z is Exclude<Zelle, string> => typeof z !=
 /** die auszufüllenden Zellen in Lesereihenfolge */
 export const eingaben = (f: TabFrage) => f.zeilen.flatMap((r, i) => r.map((z, j) => ({ z, i, j }))).filter((x) => istEingabe(x.z)) as { z: Exclude<Zelle, string>; i: number; j: number }[];
 const glatt = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9%€+\-<>=/]/g, "");
+/** Felder, die leer bleiben müssen, zählen nicht als Punkte – ein fälschlich gefülltes kostet aber einen */
+export const mussLeer = (z: Exclude<Zelle, string>): z is { leer: true; art?: "w" | "z" } => "leer" in z;
+export const gewertet = (f: TabFrage) => eingaben(f).filter((x) => !mussLeer(x.z)).length;
+/** sieht aus wie ein Einsetz-Feld (Begriff aus dem Vorrat) */
+export const istPlatz = (z: Exclude<Zelle, string>) => "w" in z || (mussLeer(z) && z.art === "w");
 export function zelleRichtig(z: Exclude<Zelle, string>, wert: string): boolean {
-  const t = (wert ?? "").trim(); if (!t) return false;
+  const t = (wert ?? "").trim(); if (mussLeer(z)) return !t || /^[-–—0,.\s]+$/.test(t); if (!t) return false;
   if ("z" in z) { const k = [zahlLesen(t)]; if (/^-?\d{1,3}\.\d{3}$/.test(t)) k.push(Number(t)); return k.some((n) => n != null && Math.abs(n - z.z) <= (z.tol ?? Math.max(0.01, Math.abs(z.z) * 0.001)) + 1e-9); }
   if ("w" in z) return glatt(t) === glatt(z.w);
   return z.e.some((x) => glatt(x) === glatt(t));
 }
-export const zelleLoesung = (z: Exclude<Zelle, string>) => ("z" in z ? de(z.z, 4) : "w" in z ? z.w : z.e[0]);
+export const zelleLoesung = (z: Exclude<Zelle, string>) => (mussLeer(z) ? "bleibt leer" : "z" in z ? de(z.z, 4) : "w" in z ? z.w : z.e[0]);
 /** Vorrat für die Einsetz-Zellen: alle richtigen Begriffe (auch doppelte) plus die falschen aus f.vorrat */
 export const vorratVon = (f: TabFrage) => [...eingaben(f).flatMap((x) => ("w" in x.z ? [x.z.w] : [])), ...(f.vorrat ?? [])];
 
@@ -62,12 +67,13 @@ export function bewerten(f: Frage, a: Antwort): number {
     }
     case "buchung": {
       if (a.typ !== "buchung") return 0;
+      // Mehrere Zeilen mit demselben Konto zählen zusammen: „Bank 4.500“ und „Bank 10.000“ sind dasselbe wie „Bank 14.500“
+      const summen = (z: (readonly [string, number])[]) => { const m = new Map<string, number>(); for (const [k, b] of z) m.set(k, (m.get(k) ?? 0) + b); return m; };
       const seite = (soll: [string, number][], ein: [string, string][]) => {
         const z = ein.filter(([k, b]) => k && b.trim()).map(([k, b]) => [k, zahlLesen(b)] as const);
-        if (z.length !== soll.length || z.some(([, b]) => b == null)) return false;
-        const rest = [...soll];
-        for (const [k, b] of z) { const i = rest.findIndex(([k2, b2]) => k2 === k && Math.abs(b2 - (b as number)) < 0.005); if (i < 0) return false; rest.splice(i, 1); }
-        return true;
+        if (!z.length || z.some(([, b]) => b == null)) return false;
+        const m = summen(soll), e = summen(z as (readonly [string, number])[]);
+        return m.size === e.size && [...m].every(([k, b]) => e.has(k) && Math.abs(e.get(k)! - b) < 0.005);
       };
       return seite(f.soll, a.soll) && seite(f.haben, a.haben) ? 1 : 0;
     }
@@ -78,7 +84,8 @@ export function bewerten(f: Frage, a: Antwort): number {
     case "reihe": return a.typ === "reihe" && a.folge.length === f.elemente.length && a.folge.every((x, i) => x === i) ? 1 : 0;
     case "tabelle": {
       if (a.typ !== "tabelle") return 0;
-      const e = eingaben(f); return e.length ? e.filter((x, n) => zelleRichtig(x.z, a.werte[n] ?? "")).length / e.length : 0;
+      const e = eingaben(f).map((x, n) => ({ leer: mussLeer(x.z), ok: zelleRichtig(x.z, a.werte[n] ?? "") })), voll = e.filter((x) => !x.leer);
+      return voll.length ? Math.max(0, voll.filter((x) => x.ok).length - e.filter((x) => x.leer && !x.ok).length) / voll.length : 0;
     }
     case "karte": case "frei": return a.typ === "selbst" ? a.note / 2 : 0;
   }
@@ -132,7 +139,7 @@ export function loesungText(f: Frage): string {
     case "buchung": return `${f.soll.map(([k, b]) => `${k} ${de(b)}`).join(", ")} **an** ${f.haben.map(([k, b]) => `${k} ${de(b)}`).join(", ")}`;
     case "zuordnen": return f.elemente.map(([e, g]) => `${e} → ${f.gruppen[g]}`).join(" · ");
     case "reihe": return f.elemente.map((e, i) => `${i + 1}. ${e}`).join("  ");
-    case "tabelle": return f.zeilen.map((r) => r.map((z) => (istEingabe(z) ? `**${zelleLoesung(z)}**` : z)).join(" | ")).join("  \n");
+    case "tabelle": return f.zeilen.map((r) => r.map((z) => (istEingabe(z) ? (mussLeer(z) ? "" : `**${zelleLoesung(z)}**`) : z)).join(" | ")).join("  \n");
     case "karte": case "frei": return f.antwort;
   }
 }
@@ -142,4 +149,4 @@ export const STUFE = ["", "Leicht", "Mittel", "Schwer"];
 /** Aufgaben zum Selbermachen: rechnen, buchen, Tabellen ausfüllen */
 export const istPraxis = (f: Frage) => f.typ === "tabelle" || f.typ === "buchung" || f.typ === "zahl";
 /** Punkte einer Frage in der Prüfungssimulation */
-export const punkteVon = (f: Frage) => f.punkte ?? (f.typ === "tabelle" ? Math.min(8, Math.max(2, Math.ceil(eingaben(f).length / 2))) : ({ mc: 1, wahr: 1, zahl: 3, buchung: 3, zuordnen: 2, reihe: 2, karte: 2, frei: 6 } as const)[f.typ]);
+export const punkteVon = (f: Frage) => f.punkte ?? (f.typ === "tabelle" ? Math.min(8, Math.max(2, Math.ceil(gewertet(f) / 2))) : ({ mc: 1, wahr: 1, zahl: 3, buchung: 3, zuordnen: 2, reihe: 2, karte: 2, frei: 6 } as const)[f.typ]);

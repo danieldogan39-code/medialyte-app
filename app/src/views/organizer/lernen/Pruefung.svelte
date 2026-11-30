@@ -21,6 +21,7 @@
   function zusammenstellen(anzahl: number) {
     const k = kurs!; const pool: E[] = [];
     for (const c of k.kapitel) for (const l of c.lektionen) {
+      if (l.art === "uebung") continue;   // die großen Original-Übungen sprengen die Zeit einer Simulation
       for (const f of l.fragen) pool.push({ lektion: l, frage: f, schluessel: lernen.key(kid, l.id, f.id), punkte: punkteVon(f) });
       for (const g of l.generatoren ?? []) { const seed = Math.floor(Math.random() * 2 ** 31), f = { ...erzeuge(g, seed), id: `${g.id}-${seed}` }; pool.push({ lektion: l, frage: f, schluessel: null, punkte: punkteVon(f) }); }
     }

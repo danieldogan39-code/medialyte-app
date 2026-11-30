@@ -49,13 +49,15 @@ type BausteinArt =
 export type Regler = { id: string; name: string; von: number; bis: number; schritt?: number; start: number; einheit?: string };
 
 /** stufe: 1 leicht (wiedererkennen), 2 mittel (selbst anwenden), 3 schwer (Klausurniveau, mehrere Schritte) */
-type Basis = { id: string; erkl?: Md; tipp?: Md; punkte?: number; marke?: Marke[]; stufe?: 1 | 2 | 3 };
+/** material: Angaben zur Aufgabe, die man beim Lösen vor Augen braucht (Saldenliste, Ausgangsbilanz, Journal …) – steht zwischen Fragetext und Eingabe */
+type Basis = { id: string; erkl?: Md; tipp?: Md; punkte?: number; marke?: Marke[]; stufe?: 1 | 2 | 3; material?: Baustein[] };
 /** Zelle einer Tabelle zum Selbstausfüllen:
  *  Text            = vorgegeben
  *  { z: 1200 }     = Zahl eintippen (tol: erlaubte Abweichung, sonst wie bei Rechenaufgaben)
  *  { w: "Kasse" }  = Begriff aus dem Vorrat unter der Tabelle einsetzen
  *  { e: ["Aktivtausch"] } = Begriff eintippen (alle gültigen Schreibweisen; Groß-/Kleinschreibung und Satzzeichen egal) */
-export type Zelle = string | { z: number; tol?: number } | { w: string } | { e: string[] };
+/** leer: Feld, das leer bleiben muss (z. B. die nicht benutzte Seite im T-Konto); art legt fest, ob es wie ein Einsetz- (w) oder ein Zahlenfeld (z) aussieht */
+export type Zelle = string | { z: number; tol?: number } | { w: string } | { e: string[] } | { leer: true; art?: "w" | "z" };
 export type Frage = Basis & (
   | { typ: "mc"; frage: Md; optionen: Md[]; richtig: number[] }          // eine oder mehrere richtige
   | { typ: "wahr"; frage: Md; wahr: boolean }
@@ -93,7 +95,8 @@ export type Lektion = {
   fragen: Frage[];
   generatoren?: Generator[];
   /** „lerncheck“: Selbstkontrolle am Kapitelende mit den Kontrollfragen aus dem Skript */
-  art?: "lerncheck";
+  /** „uebung“: Original-Übung aus der Vorlesung zum Selbst-Durchrechnen – freiwillig, kommt nicht automatisch in den Lernplan */
+  art?: "lerncheck" | "uebung";
   /** markierte Folien im Seitenbereich der Lektion, z. B. { stern: [19, 21, 22], gelb: [25] } */
   marken?: Partial<Record<Marke, number[]>>;
 };

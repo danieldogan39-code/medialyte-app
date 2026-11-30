@@ -82,7 +82,7 @@ class Lernen {
   ungeplant(id: KursId) {
     const k = this.kurse[id]; if (!k) return 0;
     const da = new Set(org.aufgaben.filter((a) => a.lektion?.startsWith(id + "/")).map((a) => a.lektion));
-    return k.kapitel.flatMap((c) => c.lektionen).filter((l) => !da.has(`${id}/${l.id}`) && !this.gelesen(id, l.id)).length;
+    return k.kapitel.flatMap((c) => c.lektionen).filter((l) => l.art !== "uebung" && !da.has(`${id}/${l.id}`) && !this.gelesen(id, l.id)).length;
   }
   /** Geplante Termine der Lektionen aus dem Organizer (Aufgaben mit Lektion) */
   plan(k: KursId) {
@@ -127,7 +127,7 @@ class Lernen {
   anzahlFaellig(id?: KursId) { return KURSE.filter((k) => !id || k.id === id).reduce((n, k) => n + (this.kurse[k.id] ? this.faellig(this.kurse[k.id]!).length : 0), 0); }
   /** Nächste Lektion: erste, die noch nicht gelesen oder noch nicht sicher ist */
   naechste(k: Kurs): Lektion | null {
-    for (const c of k.kapitel) for (const l of c.lektionen) if (!this.gelesen(k.id, l.id) || this.lektionStand(k, l) < 0.5) return l;
+    for (const c of k.kapitel) for (const l of c.lektionen) if (l.art !== "uebung" && (!this.gelesen(k.id, l.id) || this.lektionStand(k, l) < 0.5)) return l;   // freiwillige Übungen lenken den roten Faden nicht um
     return null;
   }
 
@@ -153,7 +153,7 @@ class Lernen {
       }
       const meine = org.aufgaben.filter((a) => a.lektion?.startsWith(id + "/"));
       const vorhanden = new Set(meine.map((a) => a.lektion!)), hatPlan = meine.some((a) => !a.lektion!.endsWith("/pruefung"));
-      const lek = k.kapitel.flatMap((c) => c.lektionen).filter((l) => !vorhanden.has(`${id}/${l.id}`) && !this.gelesen(id, l.id));
+      const lek = k.kapitel.flatMap((c) => c.lektionen).filter((l) => l.art !== "uebung" && !vorhanden.has(`${id}/${l.id}`) && !this.gelesen(id, l.id));   // Original-Übungen sind freiwillig
       const heute = tagBeginn(org.jetzt), klausur = tagBeginn(new Date(this.klausur(kopf)));
       const ende = plusTage(klausur, -3), spanne = Math.max(1, Math.round((ende.getTime() - heute.getTime()) / 86_400_000));
       for (let i = 0; i < lek.length; i++) {
