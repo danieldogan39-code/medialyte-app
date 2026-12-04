@@ -1,6 +1,7 @@
 <script lang="ts">
   // Vokabeln: alle Fachbegriffe der Kurse – als Abfrage (Auswahl oder Karteikarte, in beide Richtungen) und als Liste zum Nachschlagen
   import Icon from "../../../components/Icon.svelte";
+  import { inSicht } from "../../../lib/lernen/chips";
   import Ring from "../../../components/organizer/Ring.svelte";
   import FrageKarte from "../../../components/lernen/FrageKarte.svelte";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
@@ -99,7 +100,7 @@
 
     <div class="chips" role="group" aria-label="Fach">
       <a class:on={!kid} href="#/o/lernen/vokabeln">Alle</a>
-      {#each jeKurs as x (x.k.id)}<a class:on={kid === x.k.id} style="--f: {x.k.farbe}" href={"#/o/lernen/vokabeln/" + x.k.id}>{x.k.titel}<span class="num">{x.st.alle}</span></a>{/each}
+      {#each jeKurs as x (x.k.id)}<a class:on={kid === x.k.id} use:inSicht={kid === x.k.id} style="--f: {x.k.farbe}" href={"#/o/lernen/vokabeln/" + x.k.id}>{x.k.titel}<span class="num">{x.st.alle}</span></a>{/each}
     </div>
 
     <section class="start card">

@@ -1,7 +1,7 @@
 // Womit die nächste Lernsitzung startet: geplante Einheit, fällige Wiederholungen, nächste Lektion – und die Ziele dazu.
 import { org } from "./org.svelte";
 import { sitzung, type Ziel } from "./sitzung.svelte";
-import { lernen } from "../lernen/lernen.svelte";
+import { fehlerTagText, lernen } from "../lernen/lernen.svelte";
 import { router } from "../router.svelte";
 import { KURSE, type KursId, type Lektion } from "../lernen/typen";
 import { MIN, tagKey, uhr } from "./zeit";
@@ -35,9 +35,11 @@ export function lernStart(ziel: Ziel, oeffnen = true) {
   else if (oeffnen) sitzung.offen = true;
 }
 
-/** Bis zu vier Vorschläge, das Dringendste zuerst */
+/** Bis zu vier Vorschläge, das Dringendste zuerst. Der Lerntag beginnt mit den Fehlern vom letzten Lerntag. */
 export function vorschlaege(): Vorschlag[] {
   const out: Vorschlag[] = [], n = org.jetzt, h = tagKey(n);
+  const fehler = lernen.fehlerVomLetztenTag;
+  if (fehler) out.push({ id: "fehler", ziel: kursZiel(null, "abfrage", `Fehler ${fehlerTagText(fehler.tag)}`, "/o/lernen/abfrage/fehler/alle/gestern"), kopf: "Zuerst", titel: `${fehler.liste.length} Fehler ${fehlerTagText(fehler.tag)} durchgehen`, unter: `etwa ${Math.max(1, Math.round(fehler.liste.length * 0.7))} Min.`, farbe: "#F27A6A", icon: "heft" });
   const heute = org.aufgaben.filter((a) => !a.erledigt && a.geplant && tagKey(a.geplant) === h)
     .sort((a, b) => { const la = Date.parse(a.geplant!) <= n && Date.parse(a.geplant!) + a.dauer_min * MIN > n ? 0 : 1, lb = Date.parse(b.geplant!) <= n && Date.parse(b.geplant!) + b.dauer_min * MIN > n ? 0 : 1; return la - lb || a.geplant!.localeCompare(b.geplant!); });
   for (const a of heute.slice(0, 2)) {
@@ -46,12 +48,12 @@ export function vorschlaege(): Vorschlag[] {
   }
   const faellig = lernen.anzahlFaellig();
   if (faellig) out.push({ id: "faellig", ziel: kursZiel(null, "abfrage", "Fällige Wiederholungen", "/o/lernen/abfrage/faellig"), kopf: "Wiederholung", titel: `${faellig} ${faellig === 1 ? "Frage ist" : "Fragen sind"} fällig`, unter: `etwa ${Math.max(1, Math.round(faellig * 0.6))} Min.`, farbe: "#B48CFF", icon: "refresh" });
-  if (out.length < 3) {
+  if (out.length < (fehler ? 4 : 3)) {
     const kurse = KURSE.map((k) => ({ k, kurs: lernen.kurse[k.id] })).filter((x) => x.kurs && Date.parse(lernen.klausur(x.k)) > n).sort((a, b) => lernen.klausur(a.k).localeCompare(lernen.klausur(b.k)));
     for (const { k, kurs } of kurse) {
       const l = lernen.naechste(kurs!); if (!l || out.some((v) => v.ziel.kurs === k.id && v.ziel.lektion === l.id)) continue;
       out.push({ id: "l" + k.id, ziel: lektionsZiel(k.id, l), kopf: `Nächste Lektion · ${k.titel}`, titel: l.titel, unter: `${l.dauer_min} Min. lesen`, farbe: k.farbe, icon: "buch" });
-      if (out.length >= 3) break;
+      if (out.length >= (fehler ? 4 : 3)) break;
     }
   }
   return out.slice(0, 4);

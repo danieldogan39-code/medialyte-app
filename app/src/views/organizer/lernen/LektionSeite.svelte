@@ -12,6 +12,8 @@
   import { sitzung } from "../../../lib/organizer/sitzung.svelte";
   import { lektionsZiel } from "../../../lib/organizer/lernvorschlag";
   import { KURSE, type KursId } from "../../../lib/lernen/typen";
+  import { ertrag, pkt, teileVon } from "../../../lib/lernen/klausur";
+  import { istMuendlich } from "../../../lib/lernen/muendlich";
 
   let { kurs: kid, id }: { kurs: KursId; id: string } = $props();
   const kopf = KURSE.find((k) => k.id === kid)!;
@@ -54,6 +56,9 @@
     return () => { removeEventListener("scroll", f); removeEventListener("resize", f); };
   });
   const praxisZahl = $derived(x ? x.lektion.fragen.filter(istPraxis).length : 0);
+  const mdlZahl = $derived(x ? x.lektion.fragen.filter(istMuendlich).length : 0);
+  // wofür die Lektion in der Klausur zählt
+  const wert = $derived.by(() => { if (!kurs || !x) return null; const e = ertrag(kurs, lernen.stand).get(id); const info = teileVon(kurs); return e && e.gesamt >= 0.05 ? { e, sicher: info.sicher, summe: info.summe } : null; });
 
   async function abfragen() { await lernen.alsGelesen(kid, id); router.geh(`/o/lernen/abfrage/lektion/${kid}/${id}`); }
 </script>
@@ -71,6 +76,7 @@
     <header>
       <small>Lektion {x.nr} von {x.gesamt} · {l.dauer_min} Min.{gelesen ? ` · ${Math.round(w * 100)} % sicher` : ""}</small>
       <h1>{l.titel}</h1>
+      {#if wert}<p class="kp" title="Gewichtet nach den Punkten der Klausur – Einzelheiten unter „Stand je Klausurteil“ auf der Fachseite"><Icon name="target" size={13} />Zählt für: {wert.e.teile.map((t) => t.titel).join(" und ")} · {wert.sicher ? "etwa" : "geschätzt"} {pkt(wert.e.gesamt)} von {wert.summe} Klausurpunkten{wert.e.offen < wert.e.gesamt - 0.05 ? `, ${pkt(wert.e.offen)} davon noch offen` : ""}</p>{/if}
       <div class="ziel"><b>Danach kannst du</b><div class="md">{@html md(l.ziel)}</div></div>
       {#if l.marken && kurs.marken}
         <a class="mks" href={`#/o/lernen/${kid}`} title="Was die Markierungen bedeuten, steht auf der Kursseite">
@@ -81,6 +87,7 @@
       <div class="oben-a">
         <button class="btn btn--primary org-primary" onclick={abfragen} title="Erst probieren, dann nur nachlesen, was nicht sitzt"><Icon name="check" size={15} />{gelesen ? "Abfragen" : "Direkt abfragen"} ({l.fragen.length})</button>
         {#if praxisZahl}<a class="btn" href={`#/o/lernen/abfrage/praxis/${kid}/${id}`}><Icon name="stift" size={15} />Praxis ({praxisZahl})</a>{/if}
+        {#if mdlZahl}<a class="btn" href={`#/o/lernen/muendlich/${kid}/${id}`} title="Frage lesen, laut erklären, mit der Musterlösung abgleichen"><Icon name="mikro" size={15} />Mündlich ({mdlZahl})</a>{/if}
         {#if l.generatoren?.length}<a class="btn" href="#uebungen" onclick={(e) => { e.preventDefault(); document.getElementById("uebungen")?.scrollIntoView({ behavior: "smooth" }); }}><Icon name="refresh" size={15} />Rechentraining ({l.generatoren.length})</a>{/if}
       </div>
       {#if inhaltsListe.length >= 3}
@@ -111,6 +118,7 @@
       <div class="ende__a">
         <button class="btn btn--primary org-primary" onclick={abfragen}><Icon name="check" size={15} />{gelesen ? "Nochmal abfragen" : "Gelesen – jetzt abfragen"}</button>
         {#if l.fragen.some(istPraxis)}{@const praxis = l.fragen.filter(istPraxis).length}<a class="btn" href={`#/o/lernen/abfrage/praxis/${kid}/${id}`} title="Nur Aufgaben zum Selbermachen: rechnen, buchen, Tabellen ausfüllen"><Icon name="stift" size={15} />Praxis ({praxis})</a>{/if}
+        {#if mdlZahl}<a class="btn" href={`#/o/lernen/muendlich/${kid}/${id}`} title="Frage lesen, laut erklären, mit der Musterlösung abgleichen"><Icon name="mikro" size={15} />Mündlich ({mdlZahl})</a>{/if}
         {#each l.generatoren ?? [] as g (g.id)}<a class="btn" href={`#/o/lernen/abfrage/training/${kid}/${id}/${g.id}`}><Icon name="refresh" size={15} />{g.titel}</a>{/each}
       </div>
     </section>
@@ -123,6 +131,8 @@
 </div>
 
 <style>
+  .kp { display: flex; align-items: flex-start; gap: 6px; margin: -2px 0 0; color: var(--steel); font-size: .84rem; line-height: 1.4; }
+  .kp :global(svg) { flex: none; margin-top: 2px; color: var(--f); }
   .lek { max-width: 820px; margin: 0 auto; }
   .brot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: .84rem; color: var(--steel); margin-bottom: 14px; }
   .brot a { color: var(--steel); text-decoration: none; }

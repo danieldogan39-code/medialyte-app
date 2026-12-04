@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Kurs: Klausuraufbau, Lernpfad (Kapitel → Lektionen mit Stand und Plantermin), Abfragen, Prüfungsläufe
+  // Kurs: Klausuraufbau, Stand je Klausurteil, Lernpfad (Kapitel → Lektionen mit Stand und Plantermin), Abfragen, Prüfungsläufe
   import Icon from "../../../components/Icon.svelte";
   import Ring from "../../../components/organizer/Ring.svelte";
   import Marke from "../../../components/lernen/Marke.svelte";
@@ -12,6 +12,9 @@
   import { note } from "./note";
   import LernSuche from "../../../components/lernen/LernSuche.svelte";
   import { vokabelnVon } from "../../../lib/lernen/vokabeln";
+  import KlausurTeile from "../../../components/lernen/KlausurTeile.svelte";
+  import { istMuendlich } from "../../../lib/lernen/muendlich";
+  import { formelZahl, merkeZahl } from "../../../lib/lernen/formeln";
   import { lies, merk } from "../../../lib/speicher";
 
   let { kurs: id }: { kurs: KursId } = $props();
@@ -21,7 +24,10 @@
   const plan = $derived(lernen.plan(id));
   const laeufe = $derived(lernen.laeufe.filter((l) => l.kurs === id).slice(0, 6));
   const n = $derived(tageBis(lernen.klausur(kopf)));
-  const schwach = $derived(kurs ? kurs.kapitel.flatMap((c) => c.lektionen.flatMap((l) => l.fragen.filter((f) => { const s = lernen.stand[lernen.key(id, l.id, f.id)]; return s && (s.box <= 1 || s.falsch > s.richtig); }))).length : 0);
+  // Werkzeuge des Kurses: Fehlerheft (offene Fehler), mündliche Fragen, Formeln
+  const fehler = $derived(lernen.fehlerOffen.filter((f) => f.schluessel.replace(/^gen:/, "").startsWith(id + "/")).length);
+  const mdl = $derived(kurs ? kurs.kapitel.reduce((n, c) => n + c.lektionen.reduce((m, l) => m + l.fragen.filter(istMuendlich).length, 0), 0) : 0);
+  const formeln = $derived(kurs ? { f: formelZahl(kurs), m: merkeZahl(kurs) } : null);
   const vokZahl = $derived(kurs ? vokabelnVon(kurs).length : 0);
   let format = $state(false);
   // „3 · Funktionen …“ → Nummer ins Kästchen, Rest als Titel; Kapitel ohne Nummer (z. B. die Übungsklausur) bekommen einen Stern
@@ -46,9 +52,6 @@
     {#if st}<p class="muted">{st.gelesen} von {st.lektionen} Lektionen gelesen · {st.sicher} von {st.fragen} Fragen sicher · {st.neu} noch nie beantwortet</p>{/if}
     <div class="kh__a">
       <a class="btn btn--primary org-primary" href={`#/o/lernen/abfrage/kurs/${id}`}><Icon name="check" size={15} />Abfragen</a>
-      {#if praxis}<a class="btn" href={`#/o/lernen/abfrage/praxis/${id}`} title="Nur Aufgaben zum Selbermachen: rechnen, buchen, Tabellen ausfüllen"><Icon name="stift" size={15} />Praxis ({praxis})</a>{/if}
-      {#if schwach}<a class="btn" href={`#/o/lernen/abfrage/schwach/${id}`}><Icon name="flame" size={15} />Schwachstellen ({schwach})</a>{/if}
-      {#if vokZahl}<a class="btn" href={`#/o/lernen/vokabeln/${id}`} title="Nur die Fachbegriffe abfragen oder nachschlagen"><Icon name="note" size={15} />Vokabeln ({vokZahl})</a>{/if}
       <a class="btn" href={`#/o/lernen/pruefung/${id}`} title="Ganze Simulation oder Kurztest mit 10 Single-Choice-Fragen"><Icon name="target" size={15} />Simulation · Kurztest</a>
       {#if kurs}<button class="btn btn--quiet" onclick={() => (format = !format)}><Icon name="note" size={15} />Klausuraufbau</button>{/if}
       {#if kurs?.skripte?.length}
@@ -62,6 +65,16 @@
 
 {#if kurs && format}<div class="format card md">{@html md(kurs.format)}<p class="quelle">{kurs.quelle}</p></div>{/if}
 
+{#if kurs}
+  <nav class="werkzeuge" style="--f: {kopf.farbe}" aria-label="Üben in diesem Fach">
+    {#if praxis}<a href={`#/o/lernen/abfrage/praxis/${id}`} title="Nur Aufgaben zum Selbermachen: rechnen, buchen, Tabellen ausfüllen"><Icon name="stift" size={17} /><span><b>Praxis</b><small>{praxis} Aufgaben zum Selbermachen</small></span></a>{/if}
+    {#if mdl}<a href={`#/o/lernen/muendlich/${id}`} title="Frage lesen, laut erklären, mit der Musterlösung abgleichen"><Icon name="mikro" size={17} /><span><b>Mündlich</b><small>{mdl} Fragen laut erklären</small></span></a>{/if}
+    <a class:an={fehler > 0} href={`#/o/lernen/fehler/${id}`} title="Alles, was du falsch oder nur mit Hilfe beantwortet hast – mit Lösung und Erklärung"><Icon name="heft" size={17} /><span><b>Fehlerheft</b><small>{fehler ? `${fehler} offen` : "keine offenen Fehler"}</small></span></a>
+    {#if formeln && formeln.f + formeln.m}<a href={`#/o/lernen/formeln/${id}`} title="Alle Formeln und Merksätze auf einer Seite – und üben, welche Formel zu welcher Aufgabe gehört"><Icon name="sigma" size={17} /><span><b>Formelblatt</b><small>{formeln.f} Formeln · {formeln.m} Merksätze</small></span></a>{/if}
+    {#if vokZahl}<a href={`#/o/lernen/vokabeln/${id}`} title="Nur die Fachbegriffe abfragen oder nachschlagen"><Icon name="note" size={17} /><span><b>Vokabeln</b><small>{vokZahl} Fachbegriffe</small></span></a>{/if}
+  </nav>
+{/if}
+
 {#if kurs && nx}
   <section class="weiter card" style="--f: {kopf.farbe}">
     <span class="w-ic"><Icon name="play" size={15} fill /></span>
@@ -72,6 +85,8 @@
     </span>
   </section>
 {/if}
+
+{#if kurs}<KlausurTeile {kurs} {kopf} />{/if}
 
 {#if kurs?.markenText}
   <details class="marken card" style="--f: {kopf.farbe}">
@@ -123,7 +138,7 @@
             <li class:fertig={g && w >= 0.75} class:halb={g && w < 0.75} class:dran={l.id === nx?.id}>
               <a href={`#/o/lernen/${id}/${l.id}`}>
                 <span class="knoten">{#if g && w >= 0.75}<Icon name="check" size={14} />{:else if g}<i style="--w:{w}"></i>{/if}</span>
-                <span class="lt"><b>{#if l.art === "lerncheck"}<em class="lc">Lerncheck</em>{:else if l.art === "uebung"}<em class="lc">Übung</em>{/if}{l.titel}</b><small>{l.dauer_min} Min. · {l.fragen.length} Fragen{l.generatoren?.length ? " · Rechentraining" : ""}{p?.geplant && !g ? ` · geplant ${tagKurz(p.geplant)}, ${uhr(p.geplant)}` : ""}{#if l.marken?.stern?.length && kurs.marken?.stern} · <em class="st" title="Sternfolien in dieser Lektion">★ {l.marken.stern.length}</em>{/if}</small></span>
+                <span class="lt"><b>{#if l.art === "lerncheck"}<em class="lc">Lerncheck</em>{:else if l.art === "uebung"}<em class="lc">Übung</em>{/if}{l.titel}</b><small>{l.dauer_min} Min. · {l.fragen.length} Fragen{l.generatoren?.length ? " · Rechentraining" : ""}{p?.geplant && !g ? ` · geplant ${tagKurz(p.geplant)}, ${uhr(p.geplant)}` : p?.spaeter && !g ? " · wenn Zeit bleibt" : ""}{#if l.marken?.stern?.length && kurs.marken?.stern} · <em class="st" title="Sternfolien in dieser Lektion">★ {l.marken.stern.length}</em>{/if}</small></span>
                 <span class="lw num">{g ? Math.round(w * 100) + " %" : "neu"}</span>
               </a>
             </li>
@@ -144,6 +159,18 @@
   h1 { margin: 0; font-size: 1.6rem; }
   .kh__t .muted { margin: 0; font-size: .88rem; }
   .kh__a { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  /* Werkzeuge: auf dem Handy eine Reihe zum Wischen, sonst nebeneinander */
+  .werkzeuge { display: flex; gap: 8px; margin: 12px -16px 0; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-inline: 16px; }
+  .werkzeuge::-webkit-scrollbar { display: none; }
+  .werkzeuge a { flex: 1 0 auto; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 9px 13px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--text-2); text-decoration: none; scroll-snap-align: start; }
+  .werkzeuge a > :global(svg) { flex: none; color: var(--f); }
+  .werkzeuge span { display: grid; line-height: 1.25; min-width: 0; }
+  .werkzeuge b { color: var(--text); font-weight: 500; font-size: .92rem; white-space: nowrap; }
+  .werkzeuge small { color: var(--steel); font-size: .74rem; white-space: nowrap; }
+  .werkzeuge a.an { border-color: rgba(242, 122, 106, .5); background: rgba(242, 122, 106, .08); }
+  .werkzeuge a.an > :global(svg) { color: #F49A8C; }
+  @media (hover: hover) and (pointer: fine) { .werkzeuge a:hover { border-color: var(--line-2); } }
+  @media (min-width: 901px) { .werkzeuge { margin-inline: 0; padding-inline: 0; flex-wrap: wrap; overflow: visible; } }
   .unterlagen { position: relative; }
   .unterlagen summary { list-style: none; cursor: pointer; }
   .unterlagen summary::-webkit-details-marker { display: none; }

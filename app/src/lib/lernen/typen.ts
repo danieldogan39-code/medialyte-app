@@ -50,7 +50,9 @@ export type Regler = { id: string; name: string; von: number; bis: number; schri
 
 /** stufe: 1 leicht (wiedererkennen), 2 mittel (selbst anwenden), 3 schwer (Klausurniveau, mehrere Schritte) */
 /** material: Angaben zur Aufgabe, die man beim Lösen vor Augen braucht (Saldenliste, Ausgangsbilanz, Journal …) – steht zwischen Fragetext und Eingabe */
-type Basis = { id: string; erkl?: Md; tipp?: Md; punkte?: number; marke?: Marke[]; stufe?: 1 | 2 | 3; material?: Baustein[] };
+/** hilfe: eigene Hilfestufen für Rechen- und Buchungsaufgaben (erst ein Hinweis, dann der nächste Schritt …) – fehlen sie, leitet die App sie aus Tipp, Merksatz und Erklärung ab (hilfe.ts)
+ *  teil: zählt die Lektion zu mehreren Klausurteilen, gehört diese Frage nur zu diesem einen (z. B. die Rechenaufgabe in einer Lektion mit Wissens- und Rechenteil) */
+type Basis = { id: string; erkl?: Md; tipp?: Md; punkte?: number; marke?: Marke[]; stufe?: 1 | 2 | 3; material?: Baustein[]; hilfe?: Md[]; teil?: string };
 /** Zelle einer Tabelle zum Selbstausfüllen:
  *  Text            = vorgegeben
  *  { z: 1200 }     = Zahl eintippen (tol: erlaubte Abweichung, sonst wie bei Rechenaufgaben)
@@ -99,6 +101,13 @@ export type Lektion = {
   art?: "lerncheck" | "uebung";
   /** markierte Folien im Seitenbereich der Lektion, z. B. { stern: [19, 21, 22], gelb: [25] } */
   marken?: Partial<Record<Marke, number[]>>;
+  /** Klausurteile, zu denen die Lektion gehört: wie schwer die ganze Lektion in diesem Teil wiegt (im Verhältnis zu den anderen Lektionen des Teils).
+   *  Das Gewicht verteilt sich gleichmäßig auf ihre Fragen (klausur.ts). */
+  teil?: Record<string, number>;
+  /** Ansatz für die Rechenaufgaben dieser Lektion (erste Hilfestufe); fehlt er, nimmt die App in Mathe den Merksatz der Lektion */
+  ansatz?: Md;
+  /** Lektionen, die vorher dran sein sollten (für den Notfallplan). Fehlt die Angabe, gilt die Lektion davor im selben Kapitel; [] = baut auf nichts auf */
+  vor?: string[];
 };
 export type Kapitel = { id: string; titel: string; lektionen: Lektion[] };
 export type Kurs = {
@@ -116,8 +125,17 @@ export type Kurs = {
   marken?: Partial<Record<Marke, MarkenInfo>>;
   markenText?: Md;
   skripte?: { titel: string; datei: string }[];   // Originale im eigenen Speicher (organizer/<user>/skripte/<datei>); das erste ist das Hauptskript
+  /** Aufbau der Klausur nach Punkten. teileQuelle: woher die Verteilung stammt; teileSicher = false: nur geschätzt (klausur.ts) */
+  teile?: Klausurteil[];
+  teileQuelle?: Md;
+  teileSicher?: boolean;
+  /** Zwischenziele vor der Klausur, die Punkte bringen (z. B. ein Bonustest): Tag, Punkte, betroffene Kapitel */
+  ziele?: Zwischenziel[];
   kapitel: Kapitel[];
 };
+/** Teil der Klausur mit seinem Gewicht in Punkten (alle Teile zusammen = die ganze Klausur) */
+export type Klausurteil = { id: string; titel: string; punkte: number; text?: Md };
+export type Zwischenziel = { id: string; titel: string; wann: string; punkte: number; kapitel: string[]; text?: Md };
 export type KursId = "mathe" | "rewe" | "im" | "bwl";
 
 export type KursKopf = Pick<Kurs, "id" | "titel" | "fach" | "farbe" | "klausur">;

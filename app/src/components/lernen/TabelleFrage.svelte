@@ -3,7 +3,8 @@
   // Nach dem Prüfen wird jede Zelle einzeln grün oder rot, die richtige Lösung steht darunter.
   import { mdZeile } from "../../lib/lernen/md";
   import { eingaben, istEingabe, istPlatz, mussLeer, vorratVon, zelleLoesung, zelleRichtig, zufall, type TabFrage } from "../../lib/lernen/pruefen";
-  let { frage, werte = $bindable([]), fertig = false, seed = 1 }: { frage: TabFrage; werte?: string[]; fertig?: boolean; seed?: number } = $props();
+  // geholfen: wie viele Felder als Hilfe aufgedeckt wurden (zählen nicht als selbst gelöst)
+  let { frage, werte = $bindable([]), fertig = false, seed = 1, geholfen = $bindable(0) }: { frage: TabFrage; werte?: string[]; fertig?: boolean; seed?: number; geholfen?: number } = $props();
 
   const ein = $derived(eingaben(frage));
   /** Nummer der Eingabe je Zelle (Zeile, Spalte) */
@@ -13,12 +14,13 @@
   /** welcher Vorratseintrag in welcher Zelle steckt (Eingabenummer → Vorratsnummer) */
   let belegt = $state<Record<number, number>>({});
   let aktiv = $state<number | null>(null);
-  $effect(() => { frage; belegt = {}; aktiv = null; });
+  let hilf = $state<number[]>([]);
+  $effect(() => { frage; belegt = {}; aktiv = null; hilf = []; geholfen = 0; });
 
   const frei = $derived(vorrat.filter((v) => !Object.values(belegt).includes(v.k)));
   const naechsteLeere = (ab: number) => { for (let d = 1; d <= ein.length; d++) { const n = (ab + d) % ein.length; if (istPlatz(ein[n].z) && belegt[n] === undefined) return n; } return null; };
   function zelle(n: number) {
-    if (fertig) return;
+    if (fertig || hilf.includes(n)) return;
     if (belegt[n] !== undefined) { const b = { ...belegt }; delete b[n]; belegt = b; setze(n, ""); aktiv = n; return; }
     aktiv = aktiv === n ? null : n;
   }
@@ -29,6 +31,25 @@
   }
   function setze(n: number, t: string) { const w = [...werte]; while (w.length < ein.length) w.push(""); w[n] = t; werte = w; }
   const richtig = (n: number) => zelleRichtig(ein[n].z, werte[n] ?? "");
+  /** Hilfe: das erste Feld aufdecken, das noch leer oder falsch ist. false, wenn keines mehr offen ist. */
+  export function aufdecken(): boolean {
+    const n = ein.findIndex((x, i) => !hilf.includes(i) && !mussLeer(x.z) && !zelleRichtig(x.z, werte[i] ?? ""));
+    if (n < 0) return false;
+    const z = ein[n].z;
+    if ("w" in z) {
+      // den passenden Begriff aus dem Vorrat nehmen; steckt er schon in einem falschen Feld, kommt er dort wieder heraus
+      const b = { ...belegt }; delete b[n];
+      let v = vorrat.find((x) => x.t === z.w && !Object.values(b).includes(x.k));
+      if (!v) {
+        const fremd = Object.entries(b).find(([m, k]) => vorrat.find((x) => x.k === k)?.t === z.w && !zelleRichtig(ein[Number(m)].z, werte[Number(m)] ?? ""));
+        if (fremd) { delete b[Number(fremd[0])]; setze(Number(fremd[0]), ""); v = vorrat.find((x) => x.k === fremd[1]); }
+      }
+      if (v) b[n] = v.k;
+      belegt = b;
+    }
+    setze(n, zelleLoesung(z)); hilf = [...hilf, n]; geholfen = hilf.length; if (aktiv === n) aktiv = null;
+    return true;
+  }
 </script>
 
 <div class="tf" class:fertig class:breit={frage.kopf.length >= 5}>
@@ -43,11 +64,11 @@
                 <td class="fest">{@html mdZeile(z)}</td>
               {:else}
                 {@const n = nr.get(`${i}/${j}`)!}
-                <td class="ein" class:zn={!istPlatz(z) && ("z" in z || mussLeer(z))} class:r={fertig && richtig(n) && !mussLeer(z)} class:f={fertig && !richtig(n)}>
+                <td class="ein" class:zn={!istPlatz(z) && ("z" in z || mussLeer(z))} class:h={hilf.includes(n)} class:r={fertig && richtig(n) && !mussLeer(z) && !hilf.includes(n)} class:f={fertig && !richtig(n)}>
                   {#if istPlatz(z)}
-                    <button class="platz" class:an={aktiv === n} class:voll={belegt[n] !== undefined} onclick={() => zelle(n)} disabled={fertig} aria-label={werte[n] ? `Eintrag ${werte[n]} entfernen` : "Feld auswählen"}>{#if werte[n]}{@html mdZeile(werte[n])}{:else}<i>einsetzen</i>{/if}</button>
+                    <button class="platz" class:an={aktiv === n} class:voll={belegt[n] !== undefined} onclick={() => zelle(n)} disabled={fertig || hilf.includes(n)} aria-label={werte[n] ? `Eintrag ${werte[n]} entfernen` : "Feld auswählen"}>{#if werte[n]}{@html mdZeile(werte[n])}{:else}<i>einsetzen</i>{/if}</button>
                   {:else}
-                    <input class="input" class:num={"z" in z || mussLeer(z)} inputmode={"z" in z || mussLeer(z) ? "decimal" : "text"} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={"z" in z || mussLeer(z) ? "0" : "…"} value={werte[n] ?? ""} oninput={(e) => setze(n, e.currentTarget.value)} disabled={fertig} />
+                    <input class="input" class:num={"z" in z || mussLeer(z)} inputmode={"z" in z || mussLeer(z) ? "decimal" : "text"} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={"z" in z || mussLeer(z) ? "0" : "…"} value={werte[n] ?? ""} oninput={(e) => setze(n, e.currentTarget.value)} disabled={fertig || hilf.includes(n)} />
                   {/if}
                   {#if fertig && !richtig(n)}<small class="loes">{@html mdZeile(zelleLoesung(z))}</small>{/if}
                 </td>
@@ -87,6 +108,8 @@
   .platz.an { border-color: var(--org); border-style: solid; box-shadow: 0 0 0 3px rgba(139, 124, 247, .18); }
   .ein.r .input, .ein.r .platz { border-color: rgba(79, 214, 124, .55); background: rgba(79, 214, 124, .1); opacity: 1; }
   .ein.f .input, .ein.f .platz { border-color: rgba(240, 106, 106, .55); background: rgba(240, 106, 106, .1); opacity: 1; }
+  /* als Hilfe aufgedeckt: sichtbar anders als selbst gelöst */
+  .ein.h .input, .ein.h .platz { border-color: rgba(231, 185, 74, .6); border-style: dashed; background: rgba(231, 185, 74, .1); opacity: 1; color: var(--text); }
   .loes { display: block; margin-top: 4px; color: #4FD67C; font-size: .8rem; font-weight: 600; line-height: 1.3; }
   .vorrat { display: flex; flex-wrap: wrap; gap: 7px; padding: 10px; border-radius: 14px; background: rgba(203, 215, 235, .04); border: 1px solid var(--line); }
   .vorrat small { color: var(--steel); }

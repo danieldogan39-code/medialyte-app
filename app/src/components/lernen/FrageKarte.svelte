@@ -1,13 +1,17 @@
 <script lang="ts">
   // Eine Abfrage: Multiple Choice, Richtig/Falsch, Rechenaufgabe, Buchungssatz, Zuordnung, Reihenfolge, Karteikarte, Freitext.
   // modus „lernen“: sofort Rückmeldung mit Erklärung. modus „pruefung“: Antwort wird nur gespeichert.
+  // Im Lernmodus gibt es bei Rechen-, Buchungs- und Tabellenaufgaben gestufte Hilfe: erst ein Hinweis, dann der nächste Schritt,
+  // die Lösung erst ganz am Ende. Wer Hilfe nimmt, bekommt die Aufgabe höchstens als „halb gewusst“ gewertet – sie kommt morgen wieder.
   import Icon from "../Icon.svelte";
   import TabelleFrage from "./TabelleFrage.svelte";
   import Baustein from "./Baustein.svelte";
   import { md, mdZeile } from "../../lib/lernen/md";
   import { bewerten, de, gewertet, loesungText, teilpunkte, toleranz, zufall, type Antwort } from "../../lib/lernen/pruefen";
-  import type { Frage } from "../../lib/lernen/typen";
-  let { frage, modus = "lernen", seed = 1, onfertig }: { frage: Frage; modus?: "lernen" | "pruefung"; seed?: number; onfertig: (anteil: number, a: Antwort) => void } = $props();
+  import { hatStufen, hilfeStufen } from "../../lib/lernen/hilfe";
+  import type { Frage, KursId, Lektion } from "../../lib/lernen/typen";
+  // lektion und kurs: woher die Frage stammt – daraus kommt der Ansatz für die erste Hilfestufe. onfertig bekommt als Drittes, wie viele Hilfen genutzt wurden.
+  let { frage, modus = "lernen", seed = 1, lektion = null, kurs = null, onfertig }: { frage: Frage; modus?: "lernen" | "pruefung"; seed?: number; lektion?: Lektion | null; kurs?: KursId | null; onfertig: (anteil: number, a: Antwort, hilfe: number) => void } = $props();
 
   // gemischte Reihenfolge, stabil je Anzeige
   function mischen(n: number) { const z = zufall(seed * 7919 + n), a = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(z.r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -23,9 +27,16 @@
   let tab = $state<string[]>([]);
   let ergebnis = $state<{ anteil: number; a: Antwort } | null>(null);
   let feld = $state<HTMLInputElement>();
+  // Hilfe: gezeigte Stufen, in Tabellen aufgedeckte Felder; geloest = Lösung angefordert, mitHilfe = richtig, aber nicht allein
+  const stufen = $derived(modus === "lernen" ? hilfeStufen(frage, lektion, kurs === "mathe") : []);
+  let gezeigt = $state(0), tabHilfe = $state(0), tabVoll = $state(false), geloest = $state(false), mitHilfe = $state(false);
+  let tabelle = $state<{ aufdecken: () => boolean }>();
+  const gestuft = $derived(modus === "lernen" && hatStufen(frage));
+  const genutzt = $derived(gezeigt + tabHilfe);
 
   $effect(() => {
     frage; tab = []; wahl = []; wahrWahl = null; text = ""; soll = [["", ""]]; haben = [["", ""]]; aufgedeckt = false; freiText = ""; ergebnis = null;
+    gezeigt = 0; tabHilfe = 0; tabVoll = false; geloest = false; mitHilfe = false;
     zu = frage.typ === "zuordnen" ? frage.elemente.map(() => null) : [];
     folge = frage.typ === "reihe" ? [...ordnung] : [];
     if (frage.typ === "buchung") { soll = frage.soll.map(() => ["", ""] as [string, string]); haben = frage.haben.map(() => ["", ""] as [string, string]); }
@@ -61,11 +72,17 @@
   function pruefen() {
     if (!bereit || ergebnis) return;
     const a = antwortVon(), anteil = modus === "pruefung" ? teilpunkte(frage, a) : bewerten(frage, a);
-    if (modus === "pruefung") { onfertig(anteil, a); return; }
-    ergebnis = { anteil, a };
+    if (modus === "pruefung") { onfertig(anteil, a, 0); return; }
+    // mit Hilfe gelöst zählt höchstens als halb gewusst (ein einfacher Tipp bei Ankreuzaufgaben kostet nichts)
+    mitHilfe = gestuft && genutzt > 0 && anteil >= 1;
+    ergebnis = { anteil: gestuft && genutzt > 0 ? Math.min(anteil, 0.5) : anteil, a };
   }
-  function selbst(note: 0 | 1 | 2) { const a: Antwort = { typ: "selbst", note }; onfertig(bewerten(frage, a), a); }
-  function weiter() { if (ergebnis) onfertig(ergebnis.anteil, ergebnis.a); }
+  function selbst(note: 0 | 1 | 2) { const a: Antwort = { typ: "selbst", note }; onfertig(bewerten(frage, a), a, 0); }
+  function weiter() { if (ergebnis) onfertig(ergebnis.anteil, ergebnis.a, gestuft ? genutzt + (geloest ? 1 : 0) : 0); }
+  function naechsteHilfe() { if (!ergebnis && gezeigt < stufen.length) gezeigt++; }
+  function feldAufdecken() { if (ergebnis) return; if (!tabelle?.aufdecken()) tabVoll = true; }
+  /** Lösung anfordern: die Aufgabe gilt als nicht gewusst und kommt gleich noch einmal */
+  function loesungZeigen() { if (ergebnis) return; geloest = true; ergebnis = { anteil: 0, a: antwortVon() }; }
   function mcKlick(i: number) {
     if (ergebnis) return;
     if (mehrere) wahl = wahl.includes(i) ? wahl.filter((x) => x !== i) : [...wahl, i];
@@ -79,6 +96,7 @@
       const t = e.target as HTMLElement;
       if (e.key === "Enter" && !e.shiftKey && !t?.closest?.("textarea")) { if (ergebnis) { e.preventDefault(); weiter(); } else if (bereit) { e.preventDefault(); pruefen(); } return; }
       if (t?.closest?.("input, textarea, select")) return;
+      if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey && !e.altKey && stufen.length) { naechsteHilfe(); return; }
       const n = Number(e.key);
       if (frage.typ === "mc" && n >= 1 && n <= ordnung.length) mcKlick(ordnung[n - 1]);
       if (frage.typ === "wahr" && !ergebnis) { if (e.key === "1" || e.key.toLowerCase() === "r") wahrWahl = true; if (e.key === "2" || e.key.toLowerCase() === "f") wahrWahl = false; }
@@ -89,7 +107,7 @@
   const richtigText = $derived(loesungText(frage));
 </script>
 
-<div class="fk" class:ok={ergebnis?.anteil === 1} class:falsch={ergebnis && ergebnis.anteil < 1}>
+<div class="fk" class:ok={ergebnis?.anteil === 1} class:halb={mitHilfe} class:geloest class:falsch={ergebnis && ergebnis.anteil < 1 && !mitHilfe && !geloest}>
   <div class="frage md">{@html md(frage.frage)}</div>
   {#if frage.material?.length}<div class="material">{#each frage.material as b}<Baustein {b} farbe="#8B7CF7" />{/each}</div>{/if}
 
@@ -144,7 +162,7 @@
       {/each}
     </ol>
   {:else if frage.typ === "tabelle"}
-    <TabelleFrage {frage} bind:werte={tab} fertig={!!ergebnis} {seed} />
+    <TabelleFrage bind:this={tabelle} {frage} bind:werte={tab} bind:geholfen={tabHilfe} fertig={!!ergebnis} {seed} />
   {:else if frage.typ === "karte" || frage.typ === "frei"}
     {#if frage.typ === "frei" && !aufgedeckt}<textarea class="input" rows="5" placeholder="Schreib deine Antwort wie in der Klausur – dann vergleichen." bind:value={freiText}></textarea>{/if}
     {#if !aufgedeckt}
@@ -162,17 +180,31 @@
   {/if}
 
   {#if frage.typ !== "karte" && frage.typ !== "frei"}
+    {#if gezeigt > 0}
+      <ol class="hilfen" aria-label="Hilfe">
+        {#each stufen.slice(0, gezeigt) as st, i (i)}<li class={st.art}><small>{st.titel}</small><div class="md">{@html md(st.md)}</div></li>{/each}
+      </ol>
+    {/if}
     {#if !ergebnis}
       <div class="aktion">
-        {#if frage.tipp && modus === "lernen"}<details class="tipp"><summary>Tipp</summary><div class="md">{@html md(frage.tipp)}</div></details>{/if}
+        {#if modus === "lernen" && (stufen.length || gestuft)}
+          <div class="hilfe-a">
+            {#if gezeigt < stufen.length}<button class="btn btn--s hb" onclick={naechsteHilfe} title="Taste H"><Icon name="hilfe" size={15} />{!gestuft ? "Tipp" : gezeigt === 0 ? "Hilfe" : "Nächster Hinweis"}{#if stufen.length > 1}<span class="num">{gezeigt + 1}/{stufen.length}</span>{/if}</button>{/if}
+            {#if frage.typ === "tabelle" && !tabVoll}<button class="btn btn--s hb" onclick={feldAufdecken}><Icon name="eye" size={15} />Ein Feld aufdecken</button>{/if}
+            {#if gestuft && gezeigt >= stufen.length}<button class="btn btn--s btn--quiet" onclick={loesungZeigen}>Lösung zeigen</button>{/if}
+          </div>
+        {/if}
         <button class="btn btn--primary org-primary" disabled={!bereit} onclick={pruefen}>{modus === "pruefung" ? "Antwort speichern" : "Prüfen"}</button>
       </div>
+      {#if gestuft && genutzt > 0}<p class="hinweis hh">Mit Hilfe gelöst zählt als halb gewusst – die Aufgabe kommt morgen noch einmal.</p>{/if}
     {:else}
       <div class="rueck" role="status">
-        <b class="titel">{#if ergebnis.anteil === 1}<Icon name="check" size={18} />Richtig{:else}<Icon name="x" size={18} />Noch nicht{/if}</b>
-        {#if frage.typ === "tabelle"}
+        <b class="titel">{#if geloest}<Icon name="eye" size={18} />Lösung{:else if mitHilfe}<Icon name="check" size={18} />Richtig – mit Hilfe{:else if ergebnis.anteil === 1}<Icon name="check" size={18} />Richtig{:else}<Icon name="x" size={18} />Noch nicht{/if}</b>
+        {#if mitHilfe}<div class="md">Zählt als halb gewusst. Die Aufgabe kommt morgen noch einmal – dann ohne Hilfe.</div>
+        {:else if geloest}<div class="md">{#if frage.typ === "tabelle"}Die richtigen Einträge stehen grün unter deinen.{:else}<span class="muted">Richtig ist:</span> {@html mdZeile(richtigText)}{/if} Die Aufgabe kommt gleich noch einmal.</div>
+        {:else if frage.typ === "tabelle"}
           {@const n = gewertet(frage)}
-          {#if ergebnis.anteil < 1}<div class="md">{Math.round(ergebnis.anteil * n)} von {n} Feldern richtig. Die richtigen Einträge stehen grün unter deinen.</div>{/if}
+          {#if ergebnis.anteil < 1}<div class="md">{tabHilfe ? `${tabHilfe} ${tabHilfe === 1 ? "Feld" : "Felder"} aufgedeckt. ` : `${Math.round(ergebnis.anteil * n)} von ${n} Feldern richtig. `}Die richtigen Einträge stehen grün unter deinen.</div>{/if}
         {:else if ergebnis.anteil < 1}<div class="md"><span class="muted">Richtig ist:</span> {@html mdZeile(richtigText)}</div>{/if}
         {#if frage.erkl}<div class="md erkl">{@html md(frage.erkl)}</div>{/if}
         <button class="btn btn--primary org-primary" onclick={weiter}>Weiter <Icon name="right" size={15} /></button>
@@ -226,8 +258,20 @@
   .pf button :global(svg) { transform: rotate(90deg); }
   .pf button:disabled { opacity: .35; cursor: default; }
   .aktion { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .tipp { margin-right: auto; font-size: .88rem; color: var(--text-2); }
-  .tipp summary { cursor: pointer; color: var(--warn); font-weight: 600; }
+  .hilfe-a { display: flex; flex-wrap: wrap; gap: 8px; margin-right: auto; }
+  .hb { border-color: rgba(231, 185, 74, .5); color: #F0CC74; gap: 7px; }
+  .hb .num { font-weight: 500; opacity: .75; font-size: .8rem; }
+  .hilfen { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .hilfen li { display: grid; gap: 4px; padding: 11px 14px; border-radius: 14px; border: 1px solid rgba(231, 185, 74, .35); background: rgba(231, 185, 74, .07); animation: hrein .35s var(--ease) both; }
+  .hilfen small { color: #F0CC74; font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+  .hilfen .md { color: var(--text); font-size: .95rem; overflow-x: auto; }
+  .hilfen .md :global(.fb) { margin: .3em 0; overflow-x: auto; }
+  .hh { margin: -6px 0 0; text-align: right; }
+  @keyframes hrein { from { opacity: 0; transform: translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) { .hilfen li { animation: none; } }
+  .geloest .titel { color: var(--text-2); }
+  .halb .rueck { border-color: rgba(231, 185, 74, .5); background: rgba(231, 185, 74, .08); }
+  .halb .titel { color: #F0CC74; }
   .rueck { display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--panel); }
   .ok .rueck { border-color: rgba(76, 195, 138, .45); background: rgba(76, 195, 138, .08); }
   .falsch .rueck { border-color: rgba(242, 122, 106, .45); background: rgba(242, 122, 106, .07); }
@@ -240,7 +284,7 @@
   .selbst { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .s0 { border-color: rgba(242, 122, 106, .5); } .s1 { border-color: rgba(231, 185, 74, .5); } .s2 { border-color: rgba(76, 195, 138, .6); }
   textarea.input { min-height: 120px; resize: vertical; font: inherit; line-height: 1.5; }
-  @media (max-width: 560px) { .bs { grid-template-columns: 1fr; } .anw { padding: 0; } .bs__z { grid-template-columns: 1fr 96px; } }
+  @media (max-width: 560px) { .bs { grid-template-columns: 1fr; } .anw { padding: 0; } .bs__z { grid-template-columns: 1fr 96px; } .hilfe-a { width: 100%; } .aktion > .btn--primary { flex: 1 1 auto; justify-content: center; } .hh { text-align: left; } }
   /* Angaben zur Aufgabe (z. B. Saldenliste): kompakt, damit Aufgabe und Eingabe nah beieinander bleiben */
   .material { display: grid; gap: 10px; font-size: .92em; }
 </style>

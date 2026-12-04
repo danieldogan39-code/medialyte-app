@@ -7,6 +7,7 @@
   import { auth } from "../../lib/auth.svelte";
   import { org } from "../../lib/organizer/org.svelte";
   import { blatt } from "../../lib/organizer/blatt.svelte";
+  import { fehlerTagText, lernen } from "../../lib/lernen/lernen.svelte";
   import { MIN, countdown, dauer, gruss, plusTage, relativTag, tageBis, tagKey, tagLang, uhr, wt } from "../../lib/organizer/zeit";
 
   const heute = $derived(new Date(org.jetzt));
@@ -21,6 +22,8 @@
   const liegen = $derived(org.liegengeblieben);
   const neuHier = $derived(org.geladen && !org.faecher.length && !org.aufgaben.length && !org.termine.length);
   const gewohnheiten = $derived(org.gewohnheiten.filter((g) => g.aktiv));
+  // Der Lerntag beginnt mit den Fehlern vom letzten Lerntag (Fehlerheft)
+  const fehlerGestern = $derived(lernen.fehlerVomLetztenTag);
   const fortschritt = (b: { start: Date; ende: Date }) => Math.min(1, Math.max(0, (org.jetzt - b.start.getTime()) / (b.ende.getTime() - b.start.getTime())));
 </script>
 
@@ -46,6 +49,12 @@
 {/if}
 
 <div class="hinweise">
+  {#if fehlerGestern}
+    <a class="hw card" href="#/o/lernen/abfrage/fehler/alle/gestern" style="--f: #F27A6A">
+      <span class="hw__i fehler"><Icon name="heft" size={18} /></span>
+      <span><small>Zuerst · etwa {Math.max(1, Math.round(fehlerGestern.liste.length * 0.7))} Min.</small><b>{fehlerGestern.liste.length} Fehler {fehlerTagText(fehlerGestern.tag)} durchgehen</b></span>
+    </a>
+  {/if}
   {#each org.pruefungen.slice(0, 2) as p (p.id)}
     {@const n = tageBis(p.start)}
     <a class="hw card" href="#/o/pruefungen" style="--f: {org.farbe(p.fach_id, '#F24A4A')}">
@@ -154,6 +163,7 @@
     background: color-mix(in srgb, var(--f) 16%, transparent); flex: none; }
   .hw__i { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--panel-2); color: var(--text-2); flex: none; }
   .hw.warn .hw__i { background: rgba(231, 185, 74, .16); color: var(--warn); }
+  .hw__i.fehler { background: rgba(242, 122, 106, .16); color: #F49A8C; }
   .held { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 18px; margin-bottom: 22px; border-radius: 20px; border-color: color-mix(in srgb, var(--f) 45%, transparent);
     background: linear-gradient(115deg, color-mix(in srgb, var(--f) 20%, var(--panel)), var(--panel) 65%); box-shadow: 0 24px 60px -36px color-mix(in srgb, var(--f) 90%, transparent); }
   .held__t { flex: 1 1 280px; display: grid; gap: 4px; min-width: 0; }

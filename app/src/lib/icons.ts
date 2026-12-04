@@ -1,5 +1,11 @@
 // Linien-Symbole (24er Raster, 1,8 px Strich), eigene Zeichnung im Stil der Website
 export const ICONS: Record<string, string> = {
+  hilfe: '<path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2.2h5c.1-1 .5-1.7 1.1-2.2A6 6 0 0 0 12 3z"/>',
+  mikro: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/>',
+  sigma: '<path d="M17 5H7l6 7-6 7h10"/>',
+  heft: '<path d="M6 3h12v18H6z"/><path d="M9.5 3v18"/><path d="M12.5 8h2.5M12.5 12h2.5"/>',
+  blitz: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.2"/>',
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
   inbox: '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v6H3v-6z"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',

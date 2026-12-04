@@ -7,7 +7,8 @@
   import { sitzung } from "../../../lib/organizer/sitzung.svelte";
   import { vorschlaege, lernStart } from "../../../lib/organizer/lernvorschlag";
   import { vokabelStand, vokabelnVon } from "../../../lib/lernen/vokabeln";
-  import { lernen } from "../../../lib/lernen/lernen.svelte";
+  import { fehlerTagText, lernen } from "../../../lib/lernen/lernen.svelte";
+  import { klausurStand, pkt } from "../../../lib/lernen/klausur";
   import { org } from "../../../lib/organizer/org.svelte";
   import { daten } from "../../../lib/daten.svelte";
   import { KURSE } from "../../../lib/lernen/typen";
@@ -45,8 +46,13 @@
     finally { plant = false; }
   }
   // Ist heute nichts geplant, stehen in der Heute-Karte die nächsten sinnvollen Schritte
-  const vor = $derived(vorschlaege().filter((v) => v.id !== "faellig").slice(0, 3));
-  const schwach = $derived(Object.values(lernen.stand).filter((s) => !/^(gelesen|gen|vok):/.test(s.schluessel) && (s.box <= 1 || s.falsch > s.richtig)).length);
+  const vor = $derived(vorschlaege().filter((v) => v.id !== "faellig" && v.id !== "fehler").slice(0, 3));
+  // Fehlerheft: offene Fehler – und die vom letzten Lerntag, mit denen der Tag beginnt
+  const fehler = $derived(lernen.fehlerOffen.length), gestern = $derived(lernen.fehlerVomLetztenTag);
+  // Notfallplan: zeigt sich von selbst, sobald nicht mehr alles in die Lernzeit passt
+  const nf = $derived(lernen.notfall), eng = $derived(!!nf && (!nf.reicht || sitzung.einst.notfall));
+  const std = (min: number) => `${(Math.round(min / 6) / 10).toLocaleString("de-DE")} Std.`;
+  const versatz = $derived(lernen.planVersatz.filter((v) => !v.nurRang));
   const vok = $derived(vokabelStand(KURSE.flatMap((k) => (lernen.kurse[k.id] ? vokabelnVon(lernen.kurse[k.id]!) : [])), lernen.stand, lernen.heute()));
   const laeufeVon = (id: string) => lernen.laeufe.filter((l) => l.kurs === id);
 </script>
@@ -70,6 +76,13 @@
       <span class="h-ic"><Icon name="sun" size={18} /></span>
       <span class="h-t"><small>Heute</small><b>{heuteOffen.length ? `${heuteOffen.length} ${heuteOffen.length === 1 ? "Lerneinheit" : "Lerneinheiten"} · ${(Math.round(heuteMin / 6) / 10).toLocaleString("de-DE")} Std.` : heute.length ? "Alles für heute geschafft" : "Heute nichts geplant"}</b></span>
     </div>
+    {#if gestern}
+      <a class="h-fehler" style="--f: #F27A6A" href="#/o/lernen/abfrage/fehler/alle/gestern">
+        <Icon name="heft" size={17} />
+        <span><b>Zuerst: {gestern.liste.length} Fehler {fehlerTagText(gestern.tag)}</b><small>kurz durchgehen, bevor Neues kommt · etwa {Math.max(1, Math.round(gestern.liste.length * 0.7))} Min.</small></span>
+        <span class="h-los"><Icon name="play" size={12} fill /></span>
+      </a>
+    {/if}
     {#if heute.length}
       <ol class="h-liste">
         {#each heute as x (x.a.id)}
@@ -102,18 +115,28 @@
   <section class="zeit card">
     <div class="h-kopf"><span class="h-ic z"><Icon name="check" size={17} /></span><span class="h-t"><small>Üben</small><b>{faellig ? `${faellig} ${faellig === 1 ? "Wiederholung" : "Wiederholungen"} fällig` : "Schnell eine Runde"}</b></span></div>
     <div class="schnell">
-      <a class="breit" class:an={vok.faellig > 0} href="#/o/lernen/vokabeln"><Icon name="note" size={15} /><span><b>Vokabeln</b><small>{vok.alle} Fachbegriffe · {vok.faellig ? `${vok.faellig} fällig` : `${vok.sicher} sicher`}</small></span><Icon name="right" size={14} /></a>
       <a class:an={faellig > 0} href="#/o/lernen/abfrage/faellig"><Icon name="refresh" size={15} /><span><b>Wiederholen</b><small>{faellig ? `${faellig} fällig` : "nichts fällig"}</small></span></a>
-      <a class:an={schwach > 0} href="#/o/lernen/abfrage/schwach"><Icon name="flame" size={15} /><span><b>Schwachstellen</b><small>{schwach ? `${schwach} ${schwach === 1 ? "Frage" : "Fragen"}` : "keine"}</small></span></a>
+      <a class:an={!!gestern} href="#/o/lernen/fehler" title="Alles, was du falsch oder nur mit Hilfe beantwortet hast – mit Lösung und Erklärung"><Icon name="heft" size={15} /><span><b>Fehlerheft</b><small>{fehler ? `${fehler} offen${gestern ? ` · ${gestern.liste.length} ${fehlerTagText(gestern.tag)}` : ""}` : "keine offenen Fehler"}</small></span></a>
+      <a href="#/o/lernen/muendlich" title="Frage lesen, laut erklären, mit der Musterlösung abgleichen"><Icon name="mikro" size={15} /><span><b>Mündlich</b><small>laut erklären</small></span></a>
+      <a href="#/o/lernen/formeln" title="Alle Formeln und Merksätze eines Fachs – und üben, welche Formel zu welcher Aufgabe gehört"><Icon name="sigma" size={15} /><span><b>Formelblatt</b><small>Formeln · Merksätze</small></span></a>
+      <a class:an={vok.faellig > 0} href="#/o/lernen/vokabeln"><Icon name="note" size={15} /><span><b>Vokabeln</b><small>{vok.faellig ? `${vok.faellig} fällig` : `${vok.alle} Fachbegriffe`}</small></span></a>
       <a href="#/o/lernen/abfrage/neu"><Icon name="sparkles" size={15} /><span><b>Neue Fragen</b><small>aus gelesenen Lektionen</small></span></a>
-      <button class:an={!!sitzung.lauf} onclick={() => (sitzung.offen = true)}><Icon name="clock" size={15} /><span><b>Lerntimer</b><small class="num">{sitzung.lauf ? `läuft · ${sitzung.lauf.phase === "bereit" ? "+" : ""}${sitzung.uhr()}` : `${sitzung.einst.fokus} · ${sitzung.einst.pause} Min.`}</small></span></button>
+      <button class="breit" class:an={!!sitzung.lauf} onclick={() => (sitzung.offen = true)}><Icon name="clock" size={15} /><span><b>Lerntimer</b><small class="num">{sitzung.lauf ? `läuft · ${sitzung.lauf.phase === "bereit" ? "+" : ""}${sitzung.uhr()}` : `${sitzung.einst.fokus} · ${sitzung.einst.pause} Min.`}</small></span></button>
     </div>
   </section>
 </div>
 
-{#if lernen.planVersatz.length && !lernen.planGleichtAn}
+{#if nf && eng}
+  <a class="notfall card" class:an={sitzung.einst.notfall} href="#/o/lernen/notfall">
+    <span class="n-ic"><Icon name="blitz" size={18} /></span>
+    <span class="n-t"><b>{sitzung.einst.notfall ? "Notfallplan ist aktiv" : "Es passt nicht mehr alles vor die Klausuren"}</b><small>{std(nf.bedarf)} Stoff offen, {std(nf.nutzbar)} Lernzeit dafür. {sitzung.einst.notfall ? "Dein Kalender plant zuerst, was die meisten Klausurpunkte bringt." : "Der Notfallplan zeigt je Fach, was die meisten Klausurpunkte bringt."}</small></span>
+    <Icon name="right" size={16} />
+  </a>
+{/if}
+
+{#if versatz.length && !lernen.planGleichtAn}
   <div class="planen card">
-    <span><b>Dein Kalender passt nicht mehr zu deinem Lernstand</b><small>{lernen.planVersatz.map((v) => `${v.titel}: ${v.grund}`).join(" · ")}. Beim Angleichen bleiben die Lerneinheiten in Kursreihenfolge und rücken in die nächsten freien Lernzeiten.</small></span>
+    <span><b>Dein Kalender passt nicht mehr zu deinem Lernstand</b><small>{versatz.map((v) => `${v.titel}: ${v.grund}`).join(" · ")}. Beim Angleichen bleiben die Lerneinheiten in Kursreihenfolge und rücken in die nächsten freien Lernzeiten.</small></span>
     <button class="btn btn--primary org-primary" disabled={org.plant} onclick={async () => { const r = await lernen.planAngleichen(); daten.melden(r?.geaendert ? `Lernplan angepasst (${r.geaendert} ${r.geaendert === 1 ? "Änderung" : "Änderungen"})` : "Mehr lässt sich gerade nicht angleichen", r?.geaendert ? { label: "Rückgängig", fn: () => lernen.planZurueck() } : undefined); }}><Icon name="refresh" size={15} />Angleichen</button>
   </div>
 {:else if lernen.planRuecknehmbar}
@@ -136,7 +159,7 @@
   </div>
 {/if}
 
-<h2>Fächer</h2>
+<div class="f-kopf"><h2>Fächer</h2>{#if nf && !eng}<a href="#/o/lernen/notfall"><Icon name="blitz" size={13} />Klausurpunkte und Notfallplan</a>{/if}</div>
 <div class="kurse">
   {#each kurse as { kopf, kurs } (kopf.id)}
     {@const n = tageBis(lernen.klausur(kopf))}
@@ -166,6 +189,8 @@
         <div class="balken" aria-hidden="true">
           {#each kurs.kapitel as c}{@const w = c.lektionen.reduce((s, l) => s + lernen.lektionStand(kurs, l), 0) / c.lektionen.length}<i title={c.titel} style="--w:{w}"></i>{/each}
         </div>
+        {@const ks = klausurStand(kurs, lernen.stand)}
+        <p class="kk__p" title="Gewichtet nach den Punkten der Klausur – Einzelheiten auf der Fachseite">Klausurpunkte sicher: <b class="num">{pkt(ks.punkte)}</b> von {ks.max}{ks.info.sicher ? "" : " (geschätzt)"}</p>
         {#if nx}
           <a class="weiter" href={`#/o/lernen/${kopf.id}/${nx.id}`}>
             <span class="w-ic"><Icon name="play" size={13} fill /></span>
@@ -222,6 +247,22 @@
   .schnell > * { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 13px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text-2); font: inherit; text-align: left; text-decoration: none; cursor: pointer; min-width: 0; }
   .schnell > * > :global(svg) { flex: none; color: var(--steel); }
   .schnell .breit { grid-column: 1 / -1; }
+  .h-fehler { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 9px 12px; border-radius: 14px; border: 1px solid rgba(242, 122, 106, .45); background: rgba(242, 122, 106, .09); color: inherit; text-decoration: none; }
+  .h-fehler > :global(svg) { flex: none; color: #F49A8C; }
+  .h-fehler > span:first-of-type { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
+  .h-fehler b { color: var(--text); font-weight: 600; font-size: .94rem; }
+  .h-fehler small { color: var(--steel); font-size: .78rem; }
+  .notfall { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-radius: 16px; margin-top: 14px; border-color: rgba(240, 169, 59, .5); background: rgba(240, 169, 59, .07); color: inherit; text-decoration: none; }
+  .notfall.an { border-style: solid; }
+  .n-ic { width: 38px; height: 38px; flex: none; border-radius: 12px; display: grid; place-items: center; background: rgba(240, 169, 59, .2); color: #F0A93B; }
+  .n-t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .n-t b { color: var(--text); }
+  .n-t small { color: var(--text-2); font-size: .86rem; line-height: 1.4; }
+  .notfall > :global(svg) { flex: none; color: var(--steel); }
+  .f-kopf { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .f-kopf a { display: inline-flex; align-items: center; gap: 5px; color: var(--steel); font-size: .84rem; text-decoration: none; white-space: nowrap; }
+  .kk__p { margin: 0; color: var(--steel); font-size: .8rem; }
+  .kk__p b { color: var(--text); font-weight: 600; }
   .schnell .breit span { flex: 1; }
   .schnell span { display: grid; line-height: 1.25; min-width: 0; }
   .schnell b { color: var(--text); font-weight: 500; font-size: .9rem; }

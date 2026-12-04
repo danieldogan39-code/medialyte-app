@@ -497,7 +497,21 @@ do $$ begin
   exception when raise_exception then if sqlerrm not like 'Fach gehört nicht%' then raise; end if; end;
   insert into public.org_einstellungen (lernen) values ('{"fokus": 50, "pause": 10}') on conflict (user_id) do update set lernen = excluded.lernen;
   if (select lernen ->> 'fokus' from public.org_einstellungen) <> '50' then raise exception 'Timer-Einstellungen nicht gespeichert'; end if;
-  raise notice 'OK Organizer nur pro Konto, Routine, Lernstand, Arbeiten, Lernzeit';
+  -- Fehlerheft: eigene Zeilen ja (auch überschreiben), fremde nein, Unsinn nein
+  insert into public.org_lernfehler (schluessel, anzahl, anteil, antwort) values ('mathe/ableitung/f1', 1, 0, '{"typ":"zahl","text":"12"}');
+  insert into public.org_lernfehler (schluessel, anzahl, anteil, art, notiz) values ('mathe/ableitung/f1', 2, 0.5, 'ansatz', 'Kettenregel vergessen')
+    on conflict (user_id, schluessel) do update set anzahl = excluded.anzahl, anteil = excluded.anteil, art = excluded.art, notiz = excluded.notiz, zuletzt = now(), behoben = null;
+  if (select anzahl from public.org_lernfehler where schluessel = 'mathe/ableitung/f1') <> 2 then raise exception 'Fehlerheft nicht überschrieben'; end if;
+  update public.org_lernfehler set behoben = now() where schluessel = 'mathe/ableitung/f1';
+  begin insert into public.org_lernfehler (user_id, schluessel) values ('00000000-0000-0000-0000-0000000000f1', 'fremd'); raise exception 'fremder Fehler angelegt';
+  exception when insufficient_privilege then null; end;
+  begin insert into public.org_lernfehler (schluessel, anteil) values ('x', 1); raise exception 'richtige Antwort als Fehler angenommen';
+  exception when check_violation then null; end;
+  begin insert into public.org_lernfehler (schluessel, art) values ('y', 'pech'); raise exception 'unbekannte Fehlerart angenommen';
+  exception when check_violation then null; end;
+  begin insert into public.org_lernfehler (schluessel, antwort) values ('z', '[1,2]'); raise exception 'Antwort als Liste angenommen';
+  exception when check_violation then null; end;
+  raise notice 'OK Organizer nur pro Konto, Routine, Lernstand, Arbeiten, Lernzeit, Fehlerheft';
 end $$;
 reset role;
 update public.mitglieder set organizer = false where user_id = '00000000-0000-0000-0000-0000000000f1';
@@ -506,7 +520,7 @@ select pg_temp.als('00000000-0000-0000-0000-0000000000f1', 'aal2');
 do $$ begin
   begin insert into public.org_quellen (arbeit_id, typ) values ('00000000-0000-0000-0000-00000000a001', 'buch'); raise exception 'fremde Arbeit beschrieben';
   exception when insufficient_privilege then null; end;
-  if exists (select 1 from public.org_aufgaben) or exists (select 1 from public.org_lernstand) or exists (select 1 from public.org_arbeiten) or exists (select 1 from public.org_lernzeit) or (public.ich() -> 'rechte') ? 'organizer' then raise exception 'ohne Freischaltung Zugriff'; end if;
+  if exists (select 1 from public.org_aufgaben) or exists (select 1 from public.org_lernstand) or exists (select 1 from public.org_arbeiten) or exists (select 1 from public.org_lernzeit) or exists (select 1 from public.org_lernfehler) or (public.ich() -> 'rechte') ? 'organizer' then raise exception 'ohne Freischaltung Zugriff'; end if;
   raise notice 'OK Organizer ohne Freischaltung gesperrt';
 end $$;
 reset role;

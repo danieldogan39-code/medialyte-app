@@ -6,7 +6,8 @@ import { auth } from "../auth.svelte";
 import { daten } from "../daten.svelte";
 import { lies, merk } from "../speicher";
 import { haptik } from "../haptik";
-import { planen, gewohnheitsZeiten, gewohnheitAm, zeitAm, routineZeiten, type Iv } from "./planer";
+import { planen, gewohnheitsZeiten, gewohnheitAm, zeitAm, routineZeiten, istSpaeter, type Iv } from "./planer";
+import { sitzung } from "./sitzung.svelte";
 import { MIN, TAG, beiMinute, minuten, plusTage, tagBeginn, tagKey, wochenBeginn, wochentag } from "./zeit";
 import { lesen as icsLesen } from "./ics";
 import { fachFuer, norm } from "./schnell";
@@ -335,11 +336,12 @@ class Organizer {
   /** Niveau, das eine Aufgabe braucht: wichtig = 1, unwichtig = 3, sonst das Niveau des Fachs */
   niveauVon = (a: Aufgabe) => (a.prio === 1 ? 1 : a.prio === 3 ? 3 : this.fach(a.fach_id)?.niveau ?? 2);
 
-  /** Offene Aufgaben einplanen. nur = nur diese (sonst alle, die nicht fixiert sind); loesen = auch feste Zeiten neu vergeben (Liegengebliebenes) */
-  async planen(nur?: Set<string>, still = false, loesen = false) {
+  /** Offene Aufgaben einplanen. nur = nur diese (sonst alle, die nicht fixiert sind); loesen = auch feste Zeiten neu vergeben (Liegengebliebenes).
+   *  stumm = nichts melden, sondern die Meldung zurückgeben (wer gleich noch einmal plant, zeigt sie nur, wenn es dabei bleibt). */
+  async planen(nur?: Set<string>, still = false, loesen = false, stumm = false): Promise<(() => void) | undefined> {
     if (this.plant) return; this.plant = true;
     try {
-      const r = planen({ aufgaben: this.aufgaben, belegt: this.belegt(), gewohnheiten: this.gewohnheiten, einst: this.einst, routine: this.routine, niveauVon: this.niveauVon, jetzt: Date.now(), tage: 75, nur, loesen: loesen ? nur : undefined, spaetestens: this.spaetestens });
+      const r = planen({ aufgaben: this.aufgaben, belegt: this.belegt(), gewohnheiten: this.gewohnheiten, einst: this.einst, routine: this.routine, niveauVon: this.niveauVon, jetzt: Date.now(), tage: 75, nur, loesen: loesen ? nur : undefined, spaetestens: this.spaetestens, rang: sitzung.einst.notfall });
       const aend = [...r.neu.entries()];
       if (aend.length) {
         const vorher = this.aufgaben;
@@ -360,15 +362,21 @@ class Organizer {
         merk("org:aufgaben", this.aufgaben);
       }
       // Lernchecks sind Wiederholung und dürfen ohne Termin bleiben – das ist kein Fehler
-      const checks = [...r.ohnePlatz].filter((id) => this.aufgaben.find((a) => a.id === id)?.lektion?.includes("/lerncheck")).length, ohne = r.ohnePlatz.size - checks;
+      // … und Lektionen aus „wenn Zeit bleibt“ (Notfallplan) ebenso
+      const ohneZeit = [...r.ohnePlatz].map((id) => this.aufgaben.find((a) => a.id === id)), spaeter = ohneZeit.filter((a) => a && istSpaeter(a)).length;
+      const checks = sitzung.einst.notfall ? 0 : ohneZeit.filter((a) => a && !istSpaeter(a) && a.lektion?.includes("/lerncheck")).length, ohne = r.ohnePlatz.size - checks - spaeter;
+      let meldung: (() => void) | undefined;
       if (!still || ohne || r.zuSpaet.size) {
         const teile = [aend.length ? `${aend.length} ${aend.length === 1 ? "Aufgabe" : "Aufgaben"} eingeplant` : "Alles passt schon"];
         if (r.zuSpaet.size) teile.push(`${r.zuSpaet.size} erst nach der Frist`);
         if (ohne) teile.push(`${ohne} ohne Platz (zu lang oder Tage voll)`);
         if (checks) teile.push(`${checks} ${checks === 1 ? "Lerncheck" : "Lernchecks"} ohne Termin (vor der Klausur ist kein Platz mehr)`);
-        daten.melden(teile.join(" · "), undefined, r.zuSpaet.size + ohne > 0);
+        if (spaeter && !still) teile.push(`${spaeter} ${spaeter === 1 ? "Lektion" : "Lektionen"} aus „wenn Zeit bleibt“ ohne Termin`);
+        meldung = () => daten.melden(teile.join(" · "), undefined, r.zuSpaet.size + ohne > 0);
+        if (!stumm) { meldung(); meldung = undefined; }
       }
       if (aend.length) haptik("erfolg");
+      return meldung;
     } finally { this.plant = false; }
   }
   /** Nach neuen Terminen/Gewohnheiten: Aufgaben, die jetzt kollidieren, still neu einplanen */

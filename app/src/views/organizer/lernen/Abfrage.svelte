@@ -1,12 +1,14 @@
 <script lang="ts">
-  // Abfrage: fällige Wiederholungen, neue Fragen, ein Kurs, Schwachstellen, eine Lektion oder Rechentraining.
+  // Abfrage: fällige Wiederholungen, neue Fragen, ein Kurs, Schwachstellen, eine Lektion, Rechentraining,
+  // die offenen Einträge aus dem Fehlerheft (art „fehler“) oder ein Klausurteil (art „teil“).
   // Falsche Antworten kommen in derselben Runde nochmal (ohne zu zählen) und danach öfter, bis sie sitzen.
   import Icon from "../../../components/Icon.svelte";
   import FrageKarte from "../../../components/lernen/FrageKarte.svelte";
   import Marke from "../../../components/lernen/Marke.svelte";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { erzeuge } from "../../../lib/lernen/generator";
-  import { istPraxis, STUFE, stufeVon } from "../../../lib/lernen/pruefen";
+  import { istPraxis, STUFE, stufeVon, type Antwort } from "../../../lib/lernen/pruefen";
+  import { gewichte, teileVon } from "../../../lib/lernen/klausur";
   import { router } from "../../../lib/router.svelte";
   import { untrack } from "svelte";
   import { sitzung } from "../../../lib/organizer/sitzung.svelte";
@@ -25,7 +27,8 @@
   const kurseDa = $derived(KURSE.every((k) => lernen.kurse[k.id]));
   // art „marke“: nur Fragen zu einer Skript-Markierung, z. B. alle Sternfolien (lektion = Name der Markierung)
   const markeInfo = $derived(art === "marke" && kid && lid ? lernen.kurse[kid]?.marken?.[lid as MarkeT] ?? null : null);
-  const titel = $derived(art === "praxis" ? "Praxis: selbst rechnen, buchen, ausfüllen" : art === "marke" ? (markeInfo ? `Nur: ${markeInfo.name}` : "Abfrage") : art === "faellig" ? "Fällige Wiederholungen" : art === "neu" ? "Neue Fragen" : art === "schwach" ? "Schwachstellen" : art === "training" ? "Rechentraining" : art === "lektion" ? "Abfrage zur Lektion" : "Abfrage");
+  const teilTitel = $derived(art === "teil" && kid && lid && lernen.kurse[kid] ? teileVon(lernen.kurse[kid]!).teile.find((t) => t.id === lid)?.titel ?? null : null);
+  const titel = $derived(art === "fehler" ? "Fehlerheft" : art === "teil" ? (teilTitel ? `Klausurteil: ${teilTitel}` : "Abfrage") : art === "praxis" ? "Praxis: selbst rechnen, buchen, ausfüllen" : art === "marke" ? (markeInfo ? `Nur: ${markeInfo.name}` : "Abfrage") : art === "faellig" ? "Fällige Wiederholungen" : art === "neu" ? "Neue Fragen" : art === "schwach" ? "Schwachstellen" : art === "training" ? "Rechentraining" : art === "lektion" ? "Abfrage zur Lektion" : "Abfrage");
   const kopf = $derived(kid ? KURSE.find((k) => k.id === kid)! : null);
 
   function mische<T>(a: T[]) { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; }
@@ -52,6 +55,19 @@
       // unsichere und neue Fragen zuerst, sichere zuletzt – 40 je Runde
       const rang = (e: E) => { const s = lernen.stand[e.schluessel]; return !s ? 1 : s.box <= 1 || s.falsch > s.richtig ? 0 : 2 + s.box; };
       l = mische(alle(lernen.kurse[kid]!).filter((e) => e.frage.marke?.includes(lid as MarkeT))).sort((a, b) => rang(a) - rang(b)).slice(0, 40);
+    } else if (art === "fehler") {
+      // offene Einträge aus dem Fehlerheft: gestern (letzter Lerntag), die letzten 7 Tage, eine Lektion („l-…“) oder alle – die häufigsten Fehler zuerst.
+      // Erzeugte Rechenaufgaben kommen mit neuen Zahlen wieder.
+      const letzter = lernen.fehlerVomLetztenTag, woche = new Date(Date.now() - 7 * 864e5).toISOString();
+      const passt = (f: (typeof lernen.fehlerOffen)[number]) => (lid === "gestern" ? !!letzter?.liste.some((x) => x.schluessel === f.schluessel) : lid === "woche" ? f.zuletzt >= woche : lid?.startsWith("l-") ? f.schluessel.replace(/^gen:/, "").split("/")[1] === lid.slice(2) : true);
+      l = lernen.fehlerOffen.filter((f) => (!kid || f.schluessel.replace(/^gen:/, "").startsWith(kid + "/")) && passt(f)).sort((a, b) => b.anzahl - a.anzahl || b.zuletzt.localeCompare(a.zuletzt)).slice(0, 40)
+        .map((f) => { const seed = f.schluessel.startsWith("gen:") ? Math.floor(Math.random() * 2 ** 31) : 1, x = lernen.frageZu(f.schluessel, seed); return x ? { kurs: x.kurs, lektion: x.lektion, frage: x.frage, schluessel: f.schluessel, seed } : null; })
+        .filter((e): e is E => !!e);
+    } else if (art === "teil" && kid && lid) {
+      // ein Klausurteil: Unsicheres und Neues zuerst, 20 je Runde, darin leicht → schwer
+      const k = lernen.kurse[kid]!, rang = (e: E) => { const s = lernen.stand[e.schluessel]; return !s ? 1 : s.box <= 1 || s.falsch > s.richtig ? 0 : 2 + s.box; };
+      const pool = [...new Map(gewichte(k).filter((g) => g.teil === lid).sort((a, b) => b.w - a.w).map((g) => [g.schluessel, { kurs: k, lektion: g.l, frage: g.f, schluessel: g.schluessel, seed: 1 } as E])).values()];
+      l = mische(pool).sort((a, b) => rang(a) - rang(b)).slice(0, 20).sort((a, b) => stufeVon(a.frage) - stufeVon(b.frage));
     } else if (art === "schwach") {
       l = mische(kurse.flatMap((k) => alle(k).filter((e) => { const s = lernen.stand[e.schluessel]; return s && (s.box <= 1 || s.falsch > s.richtig); }))).slice(0, 30);
     } else if (art === "neu") {
@@ -75,11 +91,12 @@
   $effect(() => () => sitzung.verlassen(besuch));
 
   const jetzt = $derived(liste[pos] ?? null);
-  async function fertig(anteil: number) {
+  async function fertig(anteil: number, a?: Antwort, hilfe = 0) {
     const e = liste[pos];
     if (!e.wieder) {
       gezaehlt++; if (anteil >= 1) richtig++; else falsche = [...falsche, e];
-      if (e.probe) sitzung.frage(anteil); else lernen.antwort(e.kurs, e.schluessel, anteil);
+      // ins Fehlerheft gehört auch, was geantwortet wurde und ob Hilfe nötig war (bei erzeugten Aufgaben deren Zahlen)
+      if (e.probe) sitzung.frage(anteil); else lernen.antwort(e.kurs, e.schluessel, anteil, { antwort: a, hilfe, seed: e.schluessel.startsWith("gen:") ? e.seed : undefined });
     }
     if (anteil < 1 && !e.wieder && art !== "training") { const l = [...liste]; l.splice(Math.min(l.length, pos + 4), 0, { ...e, wieder: true, seed: e.seed + 1 }); liste = l; }
     pos++;
@@ -106,10 +123,11 @@
   {:else if !liste.length}
     <div class="empty">
       <Icon name="check" size={28} />
-      {#if art === "faellig"}<b>Nichts fällig</b><span>Alles, was du schon geübt hast, sitzt für heute. Lies eine neue Lektion oder übe neue Fragen.</span>
+      {#if art === "fehler"}<b>Keine offenen Fehler</b><span>{lid === "gestern" ? "Vom letzten Lerntag ist nichts mehr offen." : "Hier ist gerade nichts offen. Was du falsch beantwortest, landet im Fehlerheft."}</span>
+      {:else if art === "faellig"}<b>Nichts fällig</b><span>Alles, was du schon geübt hast, sitzt für heute. Lies eine neue Lektion oder übe neue Fragen.</span>
       {:else if art === "schwach"}<b>Keine Schwachstellen</b><span>Keine Frage ist gerade wackelig. Stark!</span>
       {:else}<b>Noch keine Fragen offen</b><span>Lies zuerst eine Lektion – danach kommen ihre Fragen hier dran.</span>{/if}
-      <a class="btn" href={kid ? "#/o/lernen/" + kid : "#/o/lernen"}>{kid ? "Zum Kurs" : "Zur Übersicht"}</a>
+      <a class="btn" href={art === "fehler" ? "#/o/lernen/fehler" + (kid ? "/" + kid : "") : kid ? "#/o/lernen/" + kid : "#/o/lernen"}>{art === "fehler" ? "Zum Fehlerheft" : kid ? "Zum Kurs" : "Zur Übersicht"}</a>
     </div>
   {:else if jetzt}
     <div class="kopf">
@@ -117,14 +135,14 @@
       <a href={`#/o/lernen/${jetzt.kurs.id}/${jetzt.lektion.id}`}>{jetzt.kurs.titel} · {jetzt.lektion.titel}</a>
     </div>
     <div class="karte card">
-      {#key pos}<FrageKarte frage={jetzt.frage} seed={pos + jetzt.seed} onfertig={fertig} />{/key}
+      {#key pos}<FrageKarte frage={jetzt.frage} seed={pos + jetzt.seed} lektion={jetzt.lektion} kurs={jetzt.kurs.id} onfertig={fertig} />{/key}
     </div>
   {:else}
     {@const q = gezaehlt ? richtig / gezaehlt : 0}
     <div class="ende card">
       <span class="gross num">{Math.round(q * 100)} %</span>
       <b>{richtig} von {gezaehlt} richtig · {minuten()} Min.</b>
-      <p class="muted">{q >= 0.9 ? "Sehr stark. Die Fragen kommen erst in ein paar Tagen wieder." : q >= 0.6 ? "Gut. Die falschen kommen morgen wieder, bis sie sitzen." : "Kein Problem – genau dafür ist die Abfrage da. Lies die markierten Lektionen nochmal kurz nach."}</p>
+      <p class="muted">{art === "fehler" ? (q >= 0.9 ? "Stark – diese Fehler sind behoben. Im Fehlerheft stehen sie jetzt unter „Behoben“." : "Was jetzt richtig war, gilt als behoben. Der Rest bleibt im Fehlerheft und kommt morgen wieder.") : q >= 0.9 ? "Sehr stark. Die Fragen kommen erst in ein paar Tagen wieder." : q >= 0.6 ? "Gut. Die falschen kommen morgen wieder, bis sie sitzen." : "Kein Problem – genau dafür ist die Abfrage da. Lies die markierten Lektionen nochmal kurz nach."}</p>
       {#if falsche.length}
         <div class="falsch">
           <small>Nochmal anschauen</small>
@@ -134,8 +152,9 @@
       <div class="ende__a">
         {#if falsche.length && art !== "training"}<button class="btn btn--primary org-primary" onclick={falscheNochmal} title="Gleich nochmal probieren – ändert deinen Lernstand nicht"><Icon name="refresh" size={15} />{falsche.length === 1 ? "Die falsche nochmal" : `Die ${new Set(falsche.map((e) => e.schluessel + e.frage.id)).size} falschen nochmal`}</button>{/if}
         {#if art === "training"}<button class="btn btn--primary org-primary" onclick={neueRunde}>Noch 10 Aufgaben</button>
-        {:else if art !== "lektion" && art !== "faellig"}<button class="btn" onclick={neueRunde}>Noch eine Runde</button>{/if}
+        {:else if art !== "lektion" && art !== "faellig" && art !== "fehler"}<button class="btn" onclick={neueRunde}>Noch eine Runde</button>{/if}
         {#if danach && kid}<a class="btn" class:btn--primary={!falsche.length} class:org-primary={!falsche.length} href={`#/o/lernen/${kid}/${danach.id}`}>Nächste Lektion<Icon name="right" size={15} /></a>{/if}
+        {#if art === "fehler"}<a class="btn" href={"#/o/lernen/fehler" + (kid ? "/" + kid : "")}><Icon name="heft" size={15} />Zum Fehlerheft</a>{/if}
         <a class="btn btn--quiet" href={kid ? "#/o/lernen/" + kid : "#/o/lernen"}>Fertig</a>
       </div>
     </div>

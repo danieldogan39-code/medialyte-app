@@ -5,7 +5,7 @@
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { erzeuge } from "../../../lib/lernen/generator";
   import { md, mdZeile } from "../../../lib/lernen/md";
-  import { loesungText, punkteVon } from "../../../lib/lernen/pruefen";
+  import { loesungText, punkteVon, type Antwort } from "../../../lib/lernen/pruefen";
   import { KURSE, type Frage, type KursId, type Lektion } from "../../../lib/lernen/typen";
   import { note } from "./note";
   import { router } from "../../../lib/router.svelte";
@@ -56,9 +56,9 @@
   let besuch = 0;
   $effect(() => () => { clearInterval(uhr); sitzung.verlassen(besuch); });
 
-  function antwort(anteil: number) {
+  function antwort(anteil: number, a?: Antwort) {
     const e = liste[pos]; liste[pos] = { ...e, erreicht: anteil * e.punkte };
-    if (e.schluessel) lernen.antwort(kopf, e.schluessel, anteil >= 1 ? 1 : anteil > 0 ? 0.5 : 0);
+    if (e.schluessel) lernen.antwort(kopf, e.schluessel, anteil >= 1 ? 1 : anteil > 0 ? 0.5 : 0, { antwort: a });
     pos++; scrollTo({ top: 0 });
     if (pos >= liste.length) abschliessen();
   }

@@ -26,7 +26,7 @@ export type Antwort =
   | { typ: "zuordnen"; wahl: (number | null)[] }
   | { typ: "reihe"; folge: number[] }
   | { typ: "tabelle"; werte: string[] }          // Eingaben in Lesereihenfolge (nur die auszufüllenden Zellen)
-  | { typ: "selbst"; note: 0 | 1 | 2 };          // 0 = nicht gewusst, 1 = teilweise, 2 = gewusst
+  | { typ: "selbst"; note: 0 | 1 | 2; genannt?: number; von?: number };   // 0 = nicht gewusst, 1 = teilweise, 2 = gewusst; mündlich: wie viele Punkte der Musterlösung genannt wurden
 
 // ---------- Tabellen zum Selbstausfüllen
 export type TabFrage = Extract<Frage, { typ: "tabelle" }>;
@@ -141,6 +141,29 @@ export function loesungText(f: Frage): string {
     case "reihe": return f.elemente.map((e, i) => `${i + 1}. ${e}`).join("  ");
     case "tabelle": return f.zeilen.map((r) => r.map((z) => (istEingabe(z) ? (mussLeer(z) ? "" : `**${zelleLoesung(z)}**`) : z)).join(" | ")).join("  \n");
     case "karte": case "frei": return f.antwort;
+  }
+}
+/** Eine gegebene (falsche) Antwort als kurzer Text – so steht sie im Fehlerheft. null, wenn sie sich nicht sinnvoll zeigen lässt. */
+export function antwortText(f: Frage, a: Record<string, any> | null | undefined): string | null {
+  if (!a || !a.typ) return null;
+  switch (f.typ) {
+    case "mc": return a.typ === "mc" && Array.isArray(a.wahl) ? a.wahl.map((i: number) => f.optionen[i]).filter(Boolean).join(" · ") || null : null;
+    case "wahr": return a.typ === "wahr" ? (a.wahl ? "Richtig" : "Falsch") : null;
+    case "zahl": return a.typ === "zahl" && String(a.text ?? "").trim() ? `${String(a.text).trim()}${f.einheit ? " " + f.einheit : ""}` : null;
+    case "buchung": {
+      if (a.typ !== "buchung") return null;
+      const z = (l: [string, string][] | undefined) => (l ?? []).filter(([k, b]) => k || String(b ?? "").trim()).map(([k, b]) => `${k || "?"} ${String(b ?? "").trim() || "?"}`).join(", ");
+      const soll = z(a.soll), haben = z(a.haben);
+      return soll || haben ? `${soll || "–"} **an** ${haben || "–"}` : null;
+    }
+    case "zuordnen": return a.typ === "zuordnen" && Array.isArray(a.wahl) ? f.elemente.map(([e], i) => `${e} → ${a.wahl[i] != null ? f.gruppen[a.wahl[i]] : "–"}`).join(" · ") : null;
+    case "reihe": return a.typ === "reihe" && Array.isArray(a.folge) ? a.folge.map((e: number, i: number) => `${i + 1}. ${f.elemente[e] ?? "?"}`).join("  ") : null;
+    case "tabelle": {
+      if (a.typ !== "tabelle" || !Array.isArray(a.werte)) return null;
+      const falsch = eingaben(f).filter((x, n) => !zelleRichtig(x.z, a.werte[n] ?? "")).length;
+      return falsch ? `${falsch} von ${eingaben(f).length} Feldern falsch oder leer` : null;
+    }
+    case "karte": case "frei": return a.typ === "selbst" ? (a.note === 1 ? "teilweise gewusst" : "nicht gewusst") + (typeof a.genannt === "number" && typeof a.von === "number" ? ` – ${a.genannt} von ${a.von} Punkten genannt` : "") : null;
   }
 }
 /** Schwierigkeit 1–3: aus der Frage, sonst nach Aufgabenart (ankreuzen leicht, selbst rechnen/buchen/ausfüllen mittel, frei schreiben schwer) */

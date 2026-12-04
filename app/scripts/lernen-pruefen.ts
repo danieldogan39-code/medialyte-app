@@ -54,6 +54,49 @@ function grafik(o: string, g: Grafik) {
   for (const m of texte.match(/"(?:[^"\\]|\\.)*"/g) ?? []) formeln(o, JSON.parse(m));
 }
 
+/** Klausuraufbau (typen.ts: Kurs.teile, Lektion.teil / vor / ansatz, Frage.teil / hilfe, Kurs.ziele) – gerechnet wird damit in klausur.ts und notfall.ts */
+function klausuraufbau(id: string, k: Kurs) {
+  const lektionen = k.kapitel.flatMap((c) => c.lektionen), lids = new Set(lektionen.map((l) => l.id)), kids = new Set(k.kapitel.map((c) => c.id));
+  const teile = new Set<string>();
+  if (k.teile !== undefined) {
+    if (!Array.isArray(k.teile) || !k.teile.length) F(id + "/teile", "muss eine nicht leere Liste sein");
+    for (const t of k.teile ?? []) {
+      if (!/^[a-z0-9-]{1,40}$/.test(t.id)) F(`${id}/teile/${t.id}`, "ID ungültig"); if (teile.has(t.id)) F(`${id}/teile/${t.id}`, "ID doppelt"); teile.add(t.id);
+      if (!t.titel?.trim()) F(`${id}/teile/${t.id}`, "Titel fehlt"); if (!(t.punkte > 0)) F(`${id}/teile/${t.id}`, "Punkte müssen größer als 0 sein");
+      formeln(`${id}/teile/${t.id}`, t.text);
+    }
+    if (!k.teileQuelle?.trim()) F(id + "/teileQuelle", "fehlt – woher stammt die Punkteverteilung?"); else formeln(id + "/teileQuelle", k.teileQuelle);
+    if (typeof k.teileSicher !== "boolean") F(id + "/teileSicher", "fehlt (true = belegt, false = geschätzt)");
+    // in jedem Teil muss es Fragen geben, sonst kann man dort nie einen Stand zeigen
+    for (const t of teile) if (!lektionen.some((l) => (l.teil?.[t] ?? 0) > 0 && l.fragen.some((f) => !f.teil || f.teil === t))) F(`${id}/teile/${t}`, "keine Lektion mit Fragen in diesem Teil");
+  }
+  for (const l of lektionen) {
+    const o = `${id}/${l.id}`;
+    if (l.teil !== undefined) {
+      if (!k.teile) F(o + "/teil", "Lektion hat Klausurteile, der Kurs aber keinen Aufbau (teile)");
+      for (const [t, w] of Object.entries(l.teil)) { if (!teile.has(t)) F(o + "/teil", `unbekannter Klausurteil ${t}`); if (!(typeof w === "number" && w > 0 && Number.isFinite(w))) F(o + "/teil", `Gewicht für ${t} muss größer als 0 sein`); }
+      if (!l.fragen.length) F(o + "/teil", "Lektion ohne Fragen kann kein Gewicht tragen");
+      for (const t of Object.keys(l.teil)) if (!l.fragen.some((f) => !f.teil || f.teil === t)) F(o + "/teil", `Teil ${t} hat Gewicht, aber keine Frage gehört dazu`);
+    }
+    for (const f of l.fragen) {
+      if (f.teil !== undefined && !((l.teil?.[f.teil] ?? 0) > 0)) F(`${o}/${f.id}/teil`, `Teil ${f.teil} hat in der Lektion kein Gewicht`);
+      if (f.hilfe !== undefined) { if (!Array.isArray(f.hilfe) || !f.hilfe.length || f.hilfe.some((h) => typeof h !== "string" || !h.trim())) F(`${o}/${f.id}/hilfe`, "muss eine nicht leere Liste aus Texten sein"); else f.hilfe.forEach((h) => formeln(`${o}/${f.id}/hilfe`, h)); }
+    }
+    if (l.ansatz !== undefined) { if (!l.ansatz.trim()) F(o + "/ansatz", "leer"); formeln(o + "/ansatz", l.ansatz); }
+    if (l.vor !== undefined) { if (!Array.isArray(l.vor)) F(o + "/vor", "muss eine Liste sein"); else for (const v of l.vor) { if (!lids.has(v)) F(o + "/vor", `Lektion ${v} gibt es nicht`); if (v === l.id) F(o + "/vor", "baut auf sich selbst auf"); } }
+  }
+  // Voraussetzungen dürfen keinen Kreis bilden (ausdrücklich angegebene; der Standard „die Lektion davor im Kapitel“ kann keinen bilden)
+  const vor = new Map(lektionen.map((l) => [l.id, Array.isArray(l.vor) ? l.vor.filter((v) => lids.has(v)) : []])), zustand = new Map<string, 1 | 2>();
+  const besuch = (x: string, weg: string[]): void => { if (zustand.get(x) === 2) return; if (zustand.get(x) === 1) return void F(`${id}/${x}/vor`, `Kreis: ${[...weg, x].join(" → ")}`); zustand.set(x, 1); for (const v of vor.get(x) ?? []) besuch(v, [...weg, x]); zustand.set(x, 2); };
+  for (const l of lektionen) besuch(l.id, []);
+  for (const z of k.ziele ?? []) {
+    const o = `${id}/ziele/${z.id}`;
+    if (!/^[a-z0-9-]{1,40}$/.test(z.id)) F(o, "ID ungültig"); if (!z.titel?.trim()) F(o, "Titel fehlt"); if (!/^\d{4}-\d{2}-\d{2}$/.test(z.wann) || Number.isNaN(Date.parse(z.wann))) F(o, "wann muss ein Tag sein (JJJJ-MM-TT)");
+    if (!(z.punkte > 0)) F(o, "Punkte müssen größer als 0 sein"); if (!z.kapitel?.length) F(o, "Kapitel fehlen"); for (const c of z.kapitel ?? []) if (!kids.has(c)) F(o, `Kapitel ${c} gibt es nicht`);
+    formeln(o, z.text);
+  }
+}
+
 function baustein(o: string, b: Baustein) {
   switch (b.t) {
     case "text": case "merke": case "fehler": case "klausur": case "quelle": formeln(o, b.md); if (!b.md.trim()) F(o, "leerer Baustein"); break;
@@ -169,6 +212,7 @@ for (const id of kurse) {
       }
     }
   }
+  klausuraufbau(id, k);
   console.log(`${id}: ${k.kapitel.length} Kapitel, ${nl} Lektionen (${Math.round(min / 60)} Std.), ${nf} Fragen ${JSON.stringify(typen)}, ${ng} Generatoren`);
 }
 void zahlLesen;

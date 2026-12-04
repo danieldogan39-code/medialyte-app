@@ -8,6 +8,10 @@
 // sonst rutscht er als kurze Aufgabe in eine frühe Lücke und läge vor seinem Kapitel.
 // Lernchecks sind Wiederholung: Sie werden erst nach allem anderen verteilt. Reicht die Zeit vor der Klausur nicht für alles,
 // bleiben zuerst Lernchecks ohne Termin – nie eine neue Lektion.
+// Lektionen mit niedriger Wichtigkeit sind „wenn Zeit bleibt“ (Notfallplan): Sie kommen ganz zum Schluss, nur in reguläre
+// Lernzeit und nie über das Tageslimit – so nehmen sie keiner wichtigeren Lektion eines anderen Fachs den Platz weg.
+// Mit Rang (Notfallplan aktiv) zählt ein Lerncheck wie jede andere Lektion, und was nicht mehr hinter seine Vorgänger passt,
+// kommt in eine frühere Lücke – eine Lektion aus „zuerst“ ohne Termin wäre schlimmer als eine andere Reihenfolge.
 import { MIN, TAG, beiMinute, minuten, plusTage, tagBeginn, tagKey, wochentag, keyZuDatum } from "./zeit";
 import type { Aufgabe, Einstellungen, Gewohnheit, Routine } from "./typen";
 
@@ -53,11 +57,53 @@ export function routineZeiten(r: Routine[], von: Date, tage: number): Iv[] {
   return out;
 }
 
+/** Lektion, die im Notfallplan als „wenn Zeit bleibt“ eingestuft ist (niedrige Wichtigkeit; Prüfungssimulationen zählen nicht dazu) */
+export const istSpaeter = (a: Pick<Aufgabe, "lektion" | "prio">) => !!a.lektion && !a.lektion.endsWith("/pruefung") && a.prio === 3;
+
+/** Freie Lernzeit in Minuten von jetzt bis zu jedem Zeitpunkt in `bis` – so, wie der Planer sie sieht: Fokusblöcke der Routine
+ *  bzw. die Arbeitszeit, ohne Termine, Wege, Gewohnheiten, feste Routine-Punkte und die Aufgaben in `fest` (alles, was seinen Platz behält);
+ *  je Tag höchstens das Tageslimit. Lücken unter `kleinste` Minuten zählen nicht – da passt keine Lektion hinein. */
+export function kapazitaet(opt: { belegt: Iv[]; gewohnheiten: Gewohnheit[]; einst: Einstellungen; routine?: Routine[]; fest?: Aufgabe[]; jetzt?: number; bis: number[]; kleinste?: number }): number[] {
+  const { einst } = opt, jetzt = opt.jetzt ?? Date.now(), routine = (opt.routine ?? []).filter((r) => r.aktiv), start = hoch(jetzt, 15 * MIN);
+  const ende = Math.max(start, ...opt.bis), tage = Math.min(120, Math.max(0, Math.ceil((ende - tagBeginn(start).getTime()) / TAG)));
+  const puffer = einst.puffer_min * MIN, kleinste = (opt.kleinste ?? 20) * MIN;
+  const busy: Iv[] = [...opt.belegt.map(([s, e]) => [s - puffer, e + puffer] as Iv),
+    ...gewohnheitsZeiten(opt.gewohnheiten, new Date(jetzt), tage + 1, opt.belegt).map(([s, e]) => [s - puffer, e + puffer] as Iv),
+    ...routineZeiten(routine, new Date(jetzt), tage + 1)];
+  const last = new Map<string, number>();
+  for (const a of opt.fest ?? []) {
+    if (a.erledigt || !a.geplant) continue;
+    const g = Date.parse(a.geplant); if (g + a.dauer_min * MIN <= jetzt) continue;
+    busy.push([g, g + a.dauer_min * MIN]); last.set(tagKey(g), (last.get(tagKey(g)) ?? 0) + a.dauer_min);
+  }
+  busy.sort((x, y) => x[0] - y[0]);
+  const ws = minuten(einst.tag_start), we = minuten(einst.tag_ende), mitBloecken = routine.some((r) => r.art === "block");
+  const frei: Iv[] = [];
+  for (let i = 0; i <= tage; i++) {
+    const tag = plusTage(tagBeginn(start), i), w = wochentag(tag);
+    if (!einst.wochenende && w >= 6) continue;
+    const bl = routine.filter((r) => r.art === "block" && r.tage.includes(w));
+    const fenster: Iv[] = bl.length ? bl.map((r) => { const s = beiMinute(tag, minuten(r.start)).getTime(); return [s, s + r.dauer_min * MIN] as Iv; })
+      : mitBloecken ? [] : [[beiMinute(tag, ws).getTime(), beiMinute(tag, we).getTime()]];
+    let rest = Math.max(0, einst.tag_max_min - (last.get(tagKey(tag)) ?? 0)) * MIN;
+    for (const [fv, fb] of fenster.sort((x, y) => x[0] - y[0])) {
+      let c = Math.max(fv, start);
+      const luecke = (bis: number) => { const d = Math.min(Math.floor((bis - c) / RASTER) * RASTER, rest); if (d >= kleinste) { frei.push([c, c + d]); rest -= d; } };
+      for (const [s, e] of busy) { if (e <= c || s >= fb) continue; if (s > c) luecke(s); c = Math.max(c, hoch(e)); if (c >= fb) break; }
+      if (c < fb) luecke(fb);
+    }
+  }
+  return opt.bis.map((b) => Math.round(frei.reduce((n, [s, e]) => n + Math.max(0, Math.min(e, b) - s), 0) / MIN));
+}
+
 export function planen(opt: {
   aufgaben: Aufgabe[]; belegt: Iv[]; gewohnheiten: Gewohnheit[]; einst: Einstellungen; routine?: Routine[]; niveauVon?: (a: Aufgabe) => number;
   jetzt?: number; tage?: number; nur?: Set<string>; loesen?: Set<string>;
   /** harte Grenze (z. B. Klausurbeginn bei Lernaufgaben): danach ist die Aufgabe wertlos, also nie dahinter planen */
   spaetestens?: (a: Aufgabe) => number | null;
+  /** Die Lerneinheiten tragen einen Rang aus dem Notfallplan: Dann zählt ein Lerncheck wie jede andere Lektion (im vollen Plan ist er
+   *  Wiederholung, kommt hinter die Lektionen davor und darf ohne Termin bleiben – im Notfallplan ist er oft gerade das Wichtigste). */
+  rang?: boolean;
 }): Ergebnis {
   const { aufgaben, einst } = opt, jetzt = opt.jetzt ?? Date.now(), tage = opt.tage ?? 60, routine = (opt.routine ?? []).filter((r) => r.aktiv);
   const start = hoch(jetzt, 15 * MIN);
@@ -83,16 +129,17 @@ export function planen(opt: {
   // und die Etappen landen hinter ihrer Frist und in falscher Reihenfolge
   const eng = (a: Aufgabe) => (a.ab && a.frist ? 0 : 1);
   const reihe = (a: Aufgabe, b: Aufgabe) => eng(a) - eng(b) || fristMs(a) - fristMs(b) || a.prio - b.prio || a.position - b.position || a.erstellt.localeCompare(b.erstellt);
-  const istLerncheck = (a: Aufgabe) => !!a.lektion?.includes("/lerncheck");
-  zuPlanen.sort((a, b) => Number(istLerncheck(a)) - Number(istLerncheck(b)) || reihe(a, b));
+  const istLerncheck = (a: Aufgabe) => !opt.rang && !!a.lektion?.includes("/lerncheck");
   // Vorgänger im Kurs je Lerncheck (Prüfungssimulationen zählen nicht mit)
   const kursVon = (a: Aufgabe) => (a.lektion && !a.lektion.endsWith("/pruefung") ? a.lektion.split("/")[0] : null);
+  const stufe = (a: Aufgabe) => (istSpaeter(a) ? 2 : 0) + Number(istLerncheck(a));
+  zuPlanen.sort((a, b) => stufe(a) - stufe(b) || reihe(a, b));
   const vorgaenger = new Map<string, Aufgabe[]>(), wirdGeplant = new Set(zuPlanen.map((a) => a.id)), endeNeu = new Map<string, number>();
   // Lektionen eines Kurses bauen aufeinander auf: jede frühestens nach der Lektion davor (sonst stünde im Kalender
   // Lektion 7 vor Lektion 5, nur weil sie gerade in eine Lücke passt)
   const direkt = new Map<string, Aufgabe>();
   { const davor = new Map<string, Aufgabe[]>(), letzte = new Map<string, Aufgabe>();
-    for (const a of aufgaben.filter((x) => !x.erledigt && kursVon(x)).sort(reihe)) {
+    for (const a of aufgaben.filter((x) => !x.erledigt && kursVon(x)).sort((x, y) => Number(istSpaeter(x)) - Number(istSpaeter(y)) || reihe(x, y))) {
       const k = kursVon(a)!, v = davor.get(k) ?? []; if (v.length && istLerncheck(a)) vorgaenger.set(a.id, [...v]); v.push(a); davor.set(k, v);
       if (!istLerncheck(a)) { const l = letzte.get(k); if (l) direkt.set(a.id, l); letzte.set(k, a); }
     } }
@@ -147,6 +194,7 @@ export function planen(opt: {
     const platz = (nichtVor: number): number | null => {
       const t0 = nichtVor ? Math.max(0, tagIdx(nichtVor)) : 0, von = Math.max(ab, t0);
       let g = suche(a, von, frist, false, false, nichtVor);
+      if (istSpaeter(a)) return g;   // „wenn Zeit bleibt“: nur reguläre Lernzeit, keine Zusatzzeit, kein überfüllter Tag
       if (g == null && mitBloecken) g = suche(a, von, frist, true, false, nichtVor);
       if (g == null && ab > t0) g = suche(a, t0, ab - 1, false, false, nichtVor) ?? (mitBloecken ? suche(a, t0, ab - 1, true, false, nichtVor) : null);
       if (g == null && frist < grenze) g = suche(a, Math.max(frist + 1, t0), grenze, false, false, nichtVor) ?? (mitBloecken ? suche(a, Math.max(frist + 1, t0), grenze, true, false, nichtVor) : null);
@@ -158,10 +206,14 @@ export function planen(opt: {
     const vEnde = Math.max(0, ...(vorgaenger.get(a.id) ?? []).map(endeVon), direkt.has(a.id) ? endeVon(direkt.get(a.id)!) : 0);
     let gefunden = vEnde > start ? platz(vEnde) : null;
     if (gefunden == null && !(vEnde > start)) gefunden = platz(0);
+    // Notfallplan: Passt eine Lektion aus „zuerst“ nicht mehr hinter die davor, kommt sie lieber in eine frühere Lücke als gar nicht dran
+    // (dort ist ohnehin nur eine Auswahl des Kurses eingeplant). Die Kette läuft danach hinter beiden weiter.
+    let kette = 0;
+    if (gefunden == null && vEnde > start && opt.rang && !istSpaeter(a)) { gefunden = platz(0); kette = vEnde; }
     // kein Platz: die alte Zeit ist für andere freigegeben worden, also nicht behalten (sonst überschneidet sie sich)
     // (die Kette des Kurses läuft trotzdem weiter: Was danach kommt, darf nicht vor die Lektionen davor rutschen)
     if (gefunden == null) { ohnePlatz.add(a.id); if (a.geplant) neu.set(a.id, null); if (vEnde > 0) endeNeu.set(a.id, vEnde); continue; }
-    busy.push([gefunden, gefunden + dauer, 0]); addLast(gefunden, a.dauer_min); endeNeu.set(a.id, gefunden + dauer);
+    busy.push([gefunden, gefunden + dauer, 0]); addLast(gefunden, a.dauer_min); endeNeu.set(a.id, Math.max(gefunden + dauer, kette));
     // Lernaufgaben: deren Frist ist nur ein Richtwert – zu spät ist nur, was nach der Klausur läge
     if (harte != null ? gefunden + dauer > harte : a.frist && gefunden > keyZuDatum(a.frist).getTime() + TAG - 1) zuSpaet.add(a.id);
     const iso = new Date(gefunden).toISOString();
