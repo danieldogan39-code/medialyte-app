@@ -9,6 +9,7 @@ import { tagBeginn, tagKey, plusTage } from "../organizer/zeit";
 import { norm } from "../organizer/schnell";
 import { beherrschung, weiter } from "./pruefen";
 import { istDesktop } from "../appupdate.svelte";
+import { sitzung } from "../organizer/sitzung.svelte";
 import { KURSE, type Frage, type Kurs, type KursId, type KursKopf, type Lektion, type Stand } from "./typen";
 
 // Die Inhalte liegen privat im eigenen Speicher (organizer/<user>/lernen/<kurs>.json), nicht im öffentlichen Code.
@@ -202,6 +203,7 @@ class Lernen {
     if (r.error) daten.melden("Lernstand nicht gespeichert: " + r.error.message, undefined, true);
   }
   async antwort(k: KursKopf, schluessel: string, anteil: number) {
+    sitzung.frage(anteil);
     const s = weiter(this.stand[schluessel], schluessel, anteil, this.heute(), this.bis(k));
     this.stand = { ...this.stand, [schluessel]: s }; merk("lern:stand", this.stand);
     await this.#speichern([s]);

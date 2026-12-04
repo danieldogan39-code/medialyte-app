@@ -8,6 +8,9 @@
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { md, mdZeile } from "../../../lib/lernen/md";
   import { router } from "../../../lib/router.svelte";
+  import { untrack } from "svelte";
+  import { sitzung } from "../../../lib/organizer/sitzung.svelte";
+  import { lektionsZiel } from "../../../lib/organizer/lernvorschlag";
   import { KURSE, type KursId } from "../../../lib/lernen/typen";
 
   let { kurs: kid, id }: { kurs: KursId; id: string } = $props();
@@ -18,6 +21,11 @@
   const x = $derived(kurs ? lernen.finde(kurs, id) : null);
   const gelesen = $derived(lernen.gelesen(kid, id));
   const w = $derived(kurs && x ? lernen.lektionStand(kurs, x.lektion) : 0);
+
+  // Lernzeit läuft mit, solange die Lektion offen ist
+  let besuch = 0;
+  $effect(() => { if (x && !besuch) { const l = x.lektion; besuch = untrack(() => sitzung.betreten(lektionsZiel(kid, l))); } });
+  $effect(() => () => sitzung.verlassen(besuch));
 
   async function abfragen() { await lernen.alsGelesen(kid, id); router.geh(`/o/lernen/abfrage/lektion/${kid}/${id}`); }
 </script>

@@ -8,6 +8,9 @@
   import { erzeuge } from "../../../lib/lernen/generator";
   import { istPraxis, STUFE, stufeVon } from "../../../lib/lernen/pruefen";
   import { router } from "../../../lib/router.svelte";
+  import { untrack } from "svelte";
+  import { sitzung } from "../../../lib/organizer/sitzung.svelte";
+  import { kursZiel } from "../../../lib/organizer/lernvorschlag";
   import { mdZeile } from "../../../lib/lernen/md";
   import { KURSE, type Frage, type Kurs, type KursId, type Lektion, type Marke as MarkeT } from "../../../lib/lernen/typen";
 
@@ -61,6 +64,15 @@
     liste = l; gebaut = true;
   }
   $effect(() => { if (!gebaut && (kid ? lernen.kurse[kid] : kurseDa)) bauen(); });
+
+  // Lernzeit läuft mit, solange Fragen offen sind; auf der Auswertung nicht mehr
+  let besuch = 0;
+  $effect(() => {
+    if (!gebaut || !liste.length) return;
+    if (pos >= liste.length) { untrack(() => sitzung.verlassen(besuch)); return; }
+    if (!besuch) { const t = titel, mitLektion = (art === "lektion" || art === "praxis" || art === "training") && lid && /^[a-z0-9-]{1,40}$/.test(lid) ? lid : null; besuch = untrack(() => sitzung.betreten(kursZiel(kid, "abfrage", t, router.pfad, mitLektion))); }
+  });
+  $effect(() => () => sitzung.verlassen(besuch));
 
   const jetzt = $derived(liste[pos] ?? null);
   async function fertig(anteil: number) {

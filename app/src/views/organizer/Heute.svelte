@@ -2,6 +2,8 @@
   import Icon from "../../components/Icon.svelte";
   import Ring from "../../components/organizer/Ring.svelte";
   import Zeitleiste from "../../components/organizer/Zeitleiste.svelte";
+  import LernKarte from "../../components/organizer/LernKarte.svelte";
+  import { aufgabenZiel, lernStart } from "../../lib/organizer/lernvorschlag";
   import { auth } from "../../lib/auth.svelte";
   import { org } from "../../lib/organizer/org.svelte";
   import { lernen } from "../../lib/lernen/lernen.svelte";
@@ -80,6 +82,8 @@
   {/if}
 </div>
 
+<LernKarte />
+
 {#if jetzt || naechster}
   {@const b = (jetzt ?? naechster)!}
   <section class="held card" style="--f: {b.farbe}">
@@ -92,7 +96,7 @@
     <div class="held__a">
       {#if b.aufgabe && !b.erledigt}
         {#if b.aufgabe.lektion}<a class="btn" href={"#/o/lernen/" + (b.aufgabe.lektion.endsWith("/pruefung") ? "pruefung/" + b.aufgabe.lektion.split("/")[0] : b.aufgabe.lektion)}><Icon name="buch" size={15} />{b.aufgabe.lektion.endsWith("/pruefung") ? "Simulation starten" : "Lektion öffnen"}</a>{/if}
-        <button class="btn" onclick={() => blatt.auf({ art: "fokus", a: b.aufgabe! })}><Icon name="play" size={14} fill />Fokus</button>
+        <button class="btn" onclick={() => lernStart(aufgabenZiel(b.aufgabe!))}><Icon name="play" size={14} fill />Timer</button>
         <button class="btn btn--primary org-primary" onclick={() => org.erledigen(b.aufgabe!)}><Icon name="check" size={16} />Erledigt</button>
       {:else if b.gewohnheit && !b.erledigt}
         <button class="btn btn--primary org-primary" onclick={() => org.abhaken(b.gewohnheit!)}><Icon name="check" size={16} />Geschafft</button>

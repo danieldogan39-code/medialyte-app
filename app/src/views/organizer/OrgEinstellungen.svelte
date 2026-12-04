@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from "../../components/Icon.svelte";
   import Schalter from "../../components/Schalter.svelte";
+  import LernEinstellungen from "../../components/organizer/LernEinstellungen.svelte";
   import { org } from "../../lib/organizer/org.svelte";
   import { modus } from "../../lib/modus.svelte";
   import { daten } from "../../lib/daten.svelte";
@@ -94,6 +95,8 @@
     <label class="datei btn btn--s"><Icon name="upload" size={15} />{icsLaeuft ? "Liest …" : ".ics-Datei einlesen"}<input type="file" accept=".ics,text/calendar" onchange={icsDatei} hidden></label>
     <p class="muted klein">Abos werden beim Öffnen und alle 30 Minuten abgeglichen. Vorlesungen und Klausuren bekommen automatisch die Farbe ihres Fachs, wenn der Name passt. Hinweis: Google wird gelesen, nicht beschrieben – Termine, die du hier anlegst, erscheinen nicht in Google.</p>
   </section>
+
+  <LernEinstellungen />
 
   <section class="card blk">
     <h2><Icon name="sun" size={18} />Tagesroutine</h2>

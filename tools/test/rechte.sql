@@ -487,7 +487,17 @@ do $$ begin
   insert into public.org_quellen (arbeit_id, typ, daten) values ('00000000-0000-0000-0000-00000000a001', 'buch', '{"titel":"X"}');
   insert into public.org_ki_nutzung (arbeit_id, tool, zweck, prompt) values ('00000000-0000-0000-0000-00000000a001', 'ChatGPT', 'Themenfindung', 'Gib mir Themen');
   insert into public.org_aufgaben (titel, arbeit_id) values ('Gliederung', '00000000-0000-0000-0000-00000000a001');
-  raise notice 'OK Organizer nur pro Konto, Routine, Lernstand, Arbeiten';
+  -- Lernzeit: eigene Zeilen ja, fremde nein, Unsinn nein; Timer-Einstellungen als ein Feld
+  insert into public.org_lernzeit (start, ende, sek, art, titel, kurs, lektion, fragen, richtig) values (now() - interval '25 min', now(), 1500, 'lesen', 'Mathe: Ableitung', 'mathe', 'ableitung', 4, 3);
+  begin insert into public.org_lernzeit (user_id, start, ende, sek) values ('00000000-0000-0000-0000-0000000000f1', now(), now(), 60); raise exception 'fremde Lernzeit angelegt';
+  exception when insufficient_privilege then null; end;
+  begin insert into public.org_lernzeit (start, ende, sek, fragen, richtig) values (now(), now(), 60, 2, 5); raise exception 'mehr richtig als Fragen angenommen';
+  exception when check_violation then null; end;
+  begin insert into public.org_lernzeit (start, ende, sek, fach_id) values (now(), now(), 60, gen_random_uuid()); raise exception 'fremdes Fach an Lernzeit';
+  exception when raise_exception then if sqlerrm not like 'Fach gehört nicht%' then raise; end if; end;
+  insert into public.org_einstellungen (lernen) values ('{"fokus": 50, "pause": 10}') on conflict (user_id) do update set lernen = excluded.lernen;
+  if (select lernen ->> 'fokus' from public.org_einstellungen) <> '50' then raise exception 'Timer-Einstellungen nicht gespeichert'; end if;
+  raise notice 'OK Organizer nur pro Konto, Routine, Lernstand, Arbeiten, Lernzeit';
 end $$;
 reset role;
 update public.mitglieder set organizer = false where user_id = '00000000-0000-0000-0000-0000000000f1';
@@ -496,7 +506,7 @@ select pg_temp.als('00000000-0000-0000-0000-0000000000f1', 'aal2');
 do $$ begin
   begin insert into public.org_quellen (arbeit_id, typ) values ('00000000-0000-0000-0000-00000000a001', 'buch'); raise exception 'fremde Arbeit beschrieben';
   exception when insufficient_privilege then null; end;
-  if exists (select 1 from public.org_aufgaben) or exists (select 1 from public.org_lernstand) or exists (select 1 from public.org_arbeiten) or (public.ich() -> 'rechte') ? 'organizer' then raise exception 'ohne Freischaltung Zugriff'; end if;
+  if exists (select 1 from public.org_aufgaben) or exists (select 1 from public.org_lernstand) or exists (select 1 from public.org_arbeiten) or exists (select 1 from public.org_lernzeit) or (public.ich() -> 'rechte') ? 'organizer' then raise exception 'ohne Freischaltung Zugriff'; end if;
   raise notice 'OK Organizer ohne Freischaltung gesperrt';
 end $$;
 reset role;

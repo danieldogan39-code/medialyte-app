@@ -8,7 +8,9 @@
   import TerminBlatt from "../../components/organizer/TerminBlatt.svelte";
   import GewohnheitBlatt from "../../components/organizer/GewohnheitBlatt.svelte";
   import Schnell from "../../components/organizer/Schnell.svelte";
-  import Fokus from "../../components/organizer/Fokus.svelte";
+  import LernLeiste from "../../components/organizer/LernLeiste.svelte";
+  import LernSitzung from "../../components/organizer/LernSitzung.svelte";
+  import LernHinweis from "../../components/organizer/LernHinweis.svelte";
   import Heute from "./Heute.svelte";
   import Woche from "./Woche.svelte";
   import Aufgaben from "./Aufgaben.svelte";
@@ -22,6 +24,7 @@
   import { modus } from "../../lib/modus.svelte";
   import { org } from "../../lib/organizer/org.svelte";
   import { lernen } from "../../lib/lernen/lernen.svelte";
+  import { sitzung } from "../../lib/organizer/sitzung.svelte";
   import { blatt } from "../../lib/organizer/blatt.svelte";
   import { ORG_BEREICHE, ORG_FARBE, orgBereich } from "../../lib/organizer/bereiche";
   import { appUpdate } from "../../lib/appupdate.svelte";
@@ -31,6 +34,7 @@
   const rein = federKurve(0.5, 0), toastRein = federKurve(0.45, 0.18);
   $effect(() => { org.laden(); return org.live(); });
   $effect(() => { setTimeout(() => { lernen.laden(); lernen.alleLaden(); }, 1500); });
+  $effect(() => { setTimeout(() => sitzung.laden(), 900); });
   $effect(() => { setTimeout(() => { appUpdate.pruefen(); appUpdate.beobachten(); }, 4000); });
   $effect(() => { if (router.pfad === "/o" || router.pfad === "/o/") router.geh("/o/heute"); });
 
@@ -67,7 +71,7 @@
   <div class="fensterleiste" data-tauri-drag-region aria-hidden="true"></div>
   <header class="top" class:kompakt>
     <button class="wechsel" aria-label="Bereich wechseln" onclick={() => modus.auswahl()}><OrgZeichen size={28} /><Icon name="down" size={14} /></button>
-    <span class="top__t">{b.name}</span>
+    {#if sitzung.lauf}<LernLeiste form="leiste" />{:else}<span class="top__t">{b.name}</span>{/if}
     <span class="top__r">
       <!-- beim Lesen/Abfragen und in einer Hausarbeit gibt es nichts „Neues“ anzulegen -->
       {#if !((seite === "lernen" || seite === "arbeiten") && router.teile[2])}<button class="btn btn--icon neu" aria-label="Neu" onclick={() => blatt.auf({ art: "schnell" })}><Icon name="plus" size={20} /></button>{/if}
@@ -83,6 +87,7 @@
           {#if x.pfad === "/o/aufgaben" && offenAufgaben}<span class="badge num">{offenAufgaben}</span>{/if}</a>
       {/each}
     </div>
+    <LernLeiste />
     <button class="neu" onclick={() => blatt.auf({ art: "schnell" })}><Icon name="plus" size={16} />Neu<kbd>N</kbd></button>
     <button class="zu-ml" onclick={() => modus.oeffnen("medialyte")}>
       <span class="zz"><img src="./mono.svg" alt="" width="18" height="14"></span><span><b>Zu Medialyte</b><small>Agentur-Backend</small></span><Icon name="wechsel" size={16} />
@@ -126,9 +131,10 @@
   {#if blatt.offen?.art === "aufgabe"}<AufgabeBlatt a={blatt.offen.a} onclose={() => blatt.zu()} />
   {:else if blatt.offen?.art === "termin"}<TerminBlatt t={blatt.offen.t} onclose={() => blatt.zu()} />
   {:else if blatt.offen?.art === "gewohnheit"}<GewohnheitBlatt g={blatt.offen.g} onclose={() => blatt.zu()} />
-  {:else if blatt.offen?.art === "schnell"}<Schnell text={blatt.offen.text} onclose={() => blatt.zu()} />
-  {:else if blatt.offen?.art === "fokus"}<Fokus a={blatt.offen.a} onclose={() => blatt.zu()} />{/if}
+  {:else if blatt.offen?.art === "schnell"}<Schnell text={blatt.offen.text} onclose={() => blatt.zu()} />{/if}
 {/key}
+{#if sitzung.offen}<LernSitzung />{/if}
+<LernHinweis />
 {#if daten.toast}<div class="toast" class:has-a={!!daten.toastAktion} class:toast--schlecht={daten.toastSchlecht} role="status" popover="manual" use:obenauf={daten.toast} in:fly={{ y: ruhig() ? 0 : 40, duration: ruhig() ? 0 : toastRein.ms, easing: toastRein.easing, opacity: 0 }} out:fade={{ duration: 180 }}><span>{daten.toast}</span>{#if daten.toastAktion}<button class="toast__a" onclick={() => { const a = daten.toastAktion; daten.toast = ""; daten.toastAktion = null; a?.fn(); }}>{daten.toastAktion.label}</button>{/if}</div>{/if}
 
 <style>

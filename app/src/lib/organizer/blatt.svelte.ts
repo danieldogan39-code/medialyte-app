@@ -1,12 +1,11 @@
-// Offene Fenster des Organizers (Aufgabe, Termin, Gewohnheit, Schnelleingabe, Fokus) – immer höchstens eins
+// Offene Fenster des Organizers (Aufgabe, Termin, Gewohnheit, Schnelleingabe) – immer höchstens eins
 import type { Aufgabe, Gewohnheit, Termin } from "./typen";
 
 type Offen =
   | { art: "aufgabe"; a?: Partial<Aufgabe> }
   | { art: "termin"; t?: Partial<Termin> }
   | { art: "gewohnheit"; g?: Partial<Gewohnheit> }
-  | { art: "schnell"; text?: string }
-  | { art: "fokus"; a: Aufgabe };
+  | { art: "schnell"; text?: string };
 
 class Blatt {
   offen = $state<Offen | null>(null);

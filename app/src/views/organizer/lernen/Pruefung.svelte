@@ -8,6 +8,9 @@
   import { loesungText, punkteVon } from "../../../lib/lernen/pruefen";
   import { KURSE, type Frage, type KursId, type Lektion } from "../../../lib/lernen/typen";
   import { note } from "./note";
+  import { router } from "../../../lib/router.svelte";
+  import { sitzung } from "../../../lib/organizer/sitzung.svelte";
+  import { kursZiel } from "../../../lib/organizer/lernvorschlag";
 
   let { kurs: kid }: { kurs: KursId } = $props();
   const kopf = KURSE.find((k) => k.id === kid)!;
@@ -33,9 +36,11 @@
   }
   function starten(anzahl: number, min: number) {
     liste = zusammenstellen(anzahl); pos = 0; phase = "laeuft"; beginn = Date.now(); ende = beginn + min * 60_000; rest = min * 60;
+    besuch = sitzung.betreten(kursZiel(kid, "pruefung", "Prüfungssimulation", router.pfad));   // Lernzeit läuft mit, ohne Pausen-Unterbrechung
     uhr = setInterval(() => { rest = Math.max(0, Math.round((ende - Date.now()) / 1000)); if (!rest) abschliessen(); }, 1000) as unknown as number;
   }
-  $effect(() => () => clearInterval(uhr));
+  let besuch = 0;
+  $effect(() => () => { clearInterval(uhr); sitzung.verlassen(besuch); });
 
   function antwort(anteil: number) {
     const e = liste[pos]; liste[pos] = { ...e, erreicht: anteil * e.punkte };
@@ -46,6 +51,7 @@
   async function abschliessen() {
     if (phase !== "laeuft") return;
     clearInterval(uhr); phase = "ende"; dauer = Math.round((Date.now() - beginn) / 1000);
+    sitzung.simulationEnde();
     await lernen.laufSpeichern({ kurs: kid, punkte: Math.round(summe() * 10) / 10, max: max(), dauer_s: dauer, fehler: liste.filter((e) => (e.erreicht ?? 0) < e.punkte).map((e) => e.lektion.id) });
   }
   const summe = () => liste.reduce((n, e) => n + (e.erreicht ?? 0), 0);

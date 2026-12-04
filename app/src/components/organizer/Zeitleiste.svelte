@@ -4,6 +4,7 @@
   import Icon from "../Icon.svelte";
   import { org } from "../../lib/organizer/org.svelte";
   import { blatt } from "../../lib/organizer/blatt.svelte";
+  import { aufgabenZiel, lernStart } from "../../lib/organizer/lernvorschlag";
   import { MIN, dauer, minuten, tagBeginn, tagKey, uhr, wochentag } from "../../lib/organizer/zeit";
   import { NIVEAU, TERMIN_ART, type Block } from "../../lib/organizer/typen";
   import { fly } from "svelte/transition";
@@ -95,7 +96,7 @@
             </span>
             {#if b.art !== "termin"}
               {#if laeuft(b) && b.aufgabe && !b.erledigt}
-                <button class="fokus" aria-label="Fokus starten" onclick={(e) => { e.stopPropagation(); blatt.auf({ art: "fokus", a: b.aufgabe! }); }}><Icon name="play" size={14} fill /></button>
+                <button class="fokus" aria-label="Timer starten" onclick={(e) => { e.stopPropagation(); lernStart(aufgabenZiel(b.aufgabe!)); }}><Icon name="play" size={14} fill /></button>
               {/if}
               <button class="haken" class:an={b.erledigt} aria-label={b.erledigt ? "Wieder offen" : "Erledigt"} onclick={(e) => haken(b, e)}><Icon name="check" size={16} /></button>
             {/if}

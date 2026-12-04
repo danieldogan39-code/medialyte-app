@@ -2,6 +2,7 @@
   // Lernen – Startseite: heute geplante Lektionen, fällige Wiederholungen, Klausur-Zeitstrahl und alle Kurse mit Lernstand
   import Icon from "../../../components/Icon.svelte";
   import Ring from "../../../components/organizer/Ring.svelte";
+  import LernStatistik from "../../../components/organizer/LernStatistik.svelte";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { org } from "../../../lib/organizer/org.svelte";
   import { daten } from "../../../lib/daten.svelte";
@@ -98,6 +99,8 @@
     </ol>
   </section>
 </div>
+
+<LernStatistik />
 
 {#if ungeplant || veraltet}
   <div class="planen card">
