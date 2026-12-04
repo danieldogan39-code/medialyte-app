@@ -6,6 +6,7 @@
   import LernSuche from "../../../components/lernen/LernSuche.svelte";
   import { sitzung } from "../../../lib/organizer/sitzung.svelte";
   import { vorschlaege, lernStart } from "../../../lib/organizer/lernvorschlag";
+  import { vokabelStand, vokabelnVon } from "../../../lib/lernen/vokabeln";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { org } from "../../../lib/organizer/org.svelte";
   import { daten } from "../../../lib/daten.svelte";
@@ -45,7 +46,8 @@
   }
   // Ist heute nichts geplant, stehen in der Heute-Karte die nächsten sinnvollen Schritte
   const vor = $derived(vorschlaege().filter((v) => v.id !== "faellig").slice(0, 3));
-  const schwach = $derived(Object.values(lernen.stand).filter((s) => !s.schluessel.startsWith("gelesen:") && !s.schluessel.startsWith("gen:") && (s.box <= 1 || s.falsch > s.richtig)).length);
+  const schwach = $derived(Object.values(lernen.stand).filter((s) => !/^(gelesen|gen|vok):/.test(s.schluessel) && (s.box <= 1 || s.falsch > s.richtig)).length);
+  const vok = $derived(vokabelStand(KURSE.flatMap((k) => (lernen.kurse[k.id] ? vokabelnVon(lernen.kurse[k.id]!) : [])), lernen.stand, lernen.heute()));
   const laeufeVon = (id: string) => lernen.laeufe.filter((l) => l.kurs === id);
 </script>
 
@@ -100,6 +102,7 @@
   <section class="zeit card">
     <div class="h-kopf"><span class="h-ic z"><Icon name="check" size={17} /></span><span class="h-t"><small>Üben</small><b>{faellig ? `${faellig} ${faellig === 1 ? "Wiederholung" : "Wiederholungen"} fällig` : "Schnell eine Runde"}</b></span></div>
     <div class="schnell">
+      <a class="breit" class:an={vok.faellig > 0} href="#/o/lernen/vokabeln"><Icon name="note" size={15} /><span><b>Vokabeln</b><small>{vok.alle} Fachbegriffe · {vok.faellig ? `${vok.faellig} fällig` : `${vok.sicher} sicher`}</small></span><Icon name="right" size={14} /></a>
       <a class:an={faellig > 0} href="#/o/lernen/abfrage/faellig"><Icon name="refresh" size={15} /><span><b>Wiederholen</b><small>{faellig ? `${faellig} fällig` : "nichts fällig"}</small></span></a>
       <a class:an={schwach > 0} href="#/o/lernen/abfrage/schwach"><Icon name="flame" size={15} /><span><b>Schwachstellen</b><small>{schwach ? `${schwach} ${schwach === 1 ? "Frage" : "Fragen"}` : "keine"}</small></span></a>
       <a href="#/o/lernen/abfrage/neu"><Icon name="sparkles" size={15} /><span><b>Neue Fragen</b><small>aus gelesenen Lektionen</small></span></a>
@@ -218,6 +221,8 @@
   .schnell { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .schnell > * { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 13px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text-2); font: inherit; text-align: left; text-decoration: none; cursor: pointer; min-width: 0; }
   .schnell > * > :global(svg) { flex: none; color: var(--steel); }
+  .schnell .breit { grid-column: 1 / -1; }
+  .schnell .breit span { flex: 1; }
   .schnell span { display: grid; line-height: 1.25; min-width: 0; }
   .schnell b { color: var(--text); font-weight: 500; font-size: .9rem; }
   .schnell small { color: var(--steel); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

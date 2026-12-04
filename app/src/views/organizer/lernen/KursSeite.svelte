@@ -11,6 +11,7 @@
   import { countdown, tageBis, tagKurz, tagLang, uhr } from "../../../lib/organizer/zeit";
   import { note } from "./note";
   import LernSuche from "../../../components/lernen/LernSuche.svelte";
+  import { vokabelnVon } from "../../../lib/lernen/vokabeln";
   import { lies, merk } from "../../../lib/speicher";
 
   let { kurs: id }: { kurs: KursId } = $props();
@@ -21,6 +22,7 @@
   const laeufe = $derived(lernen.laeufe.filter((l) => l.kurs === id).slice(0, 6));
   const n = $derived(tageBis(lernen.klausur(kopf)));
   const schwach = $derived(kurs ? kurs.kapitel.flatMap((c) => c.lektionen.flatMap((l) => l.fragen.filter((f) => { const s = lernen.stand[lernen.key(id, l.id, f.id)]; return s && (s.box <= 1 || s.falsch > s.richtig); }))).length : 0);
+  const vokZahl = $derived(kurs ? vokabelnVon(kurs).length : 0);
   let format = $state(false);
   // „3 · Funktionen …“ → Nummer ins Kästchen, Rest als Titel; Kapitel ohne Nummer (z. B. die Übungsklausur) bekommen einen Stern
   const kapNr = (t: string) => /^(\d+)\s*[·.:–-]?\s+(.+)$/.exec(t);
@@ -46,6 +48,7 @@
       <a class="btn btn--primary org-primary" href={`#/o/lernen/abfrage/kurs/${id}`}><Icon name="check" size={15} />Abfragen</a>
       {#if praxis}<a class="btn" href={`#/o/lernen/abfrage/praxis/${id}`} title="Nur Aufgaben zum Selbermachen: rechnen, buchen, Tabellen ausfüllen"><Icon name="stift" size={15} />Praxis ({praxis})</a>{/if}
       {#if schwach}<a class="btn" href={`#/o/lernen/abfrage/schwach/${id}`}><Icon name="flame" size={15} />Schwachstellen ({schwach})</a>{/if}
+      {#if vokZahl}<a class="btn" href={`#/o/lernen/vokabeln/${id}`} title="Nur die Fachbegriffe abfragen oder nachschlagen"><Icon name="note" size={15} />Vokabeln ({vokZahl})</a>{/if}
       <a class="btn" href={`#/o/lernen/pruefung/${id}`} title="Ganze Simulation oder Kurztest mit 10 Single-Choice-Fragen"><Icon name="target" size={15} />Simulation · Kurztest</a>
       {#if kurs}<button class="btn btn--quiet" onclick={() => (format = !format)}><Icon name="note" size={15} />Klausuraufbau</button>{/if}
       {#if kurs?.skripte?.length}

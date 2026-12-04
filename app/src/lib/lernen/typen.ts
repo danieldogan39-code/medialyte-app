@@ -110,6 +110,8 @@ export type Kurs = {
   format: Md;            // Aufbau der Klausur
   quelle: string;        // Grundlage der Inhalte
   stand: string;         // Zeitpunkt der Fassung (neue Fassung → App lädt neu)
+  /** Vokabular des Kurses: Begriff, Erklärung, Lektion (fehlt es, nimmt die App die Begriffslisten der Lektionen) */
+  vokabeln?: { b: string; e: Md; l: string }[];
   /** Legende der Skript-Markierungen (fehlt, wenn das Skript nichts markiert) und ein Satz dazu, was im Skript zur Klausurrelevanz steht */
   marken?: Partial<Record<Marke, MarkenInfo>>;
   markenText?: Md;
