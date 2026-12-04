@@ -15,7 +15,7 @@
   import { KURSE, type Frage, type Kurs, type KursId, type Lektion, type Marke as MarkeT } from "../../../lib/lernen/typen";
 
   let { art, kurs: kid, lektion: lid, gen }: { art: string; kurs: KursId | null; lektion: string | null; gen: string | null } = $props();
-  type E = { kurs: Kurs; lektion: Lektion; frage: Frage; schluessel: string; seed: number; wieder?: boolean };
+  type E = { kurs: Kurs; lektion: Lektion; frage: Frage; schluessel: string; seed: number; wieder?: boolean; probe?: boolean };   // probe: Nachrunde mit den falschen – zählt in der Anzeige, ändert den Lernstand nicht
 
   let liste = $state<E[]>([]), pos = $state(0), gebaut = $state(false);
   let richtig = $state(0), gezaehlt = $state(0);
@@ -79,12 +79,18 @@
     const e = liste[pos];
     if (!e.wieder) {
       gezaehlt++; if (anteil >= 1) richtig++; else falsche = [...falsche, e];
-      lernen.antwort(e.kurs, e.schluessel, anteil);
+      if (e.probe) sitzung.frage(anteil); else lernen.antwort(e.kurs, e.schluessel, anteil);
     }
     if (anteil < 1 && !e.wieder && art !== "training") { const l = [...liste]; l.splice(Math.min(l.length, pos + 4), 0, { ...e, wieder: true, seed: e.seed + 1 }); liste = l; }
     pos++;
     scrollTo({ top: 0 });
   }
+  function neueRunde() { gebaut = false; pos = 0; richtig = 0; gezaehlt = 0; falsche = []; besuch = 0; }
+  function falscheNochmal() {
+    const l = [...new Map(falsche.map((e) => [e.schluessel + e.frage.id, e])).values()].map((e) => ({ ...e, wieder: false, probe: true, seed: e.seed + 7 }));
+    liste = l; pos = 0; richtig = 0; gezaehlt = 0; falsche = []; besuch = 0; scrollTo({ top: 0 });
+  }
+  const danach = $derived(art === "lektion" && kid && lid && lernen.kurse[kid] ? lernen.finde(lernen.kurse[kid]!, lid)?.nach ?? null : null);
   const minuten = () => Math.max(1, Math.round((Date.now() - start) / 60000));
 </script>
 
@@ -126,8 +132,11 @@
         </div>
       {/if}
       <div class="ende__a">
-        <a class="btn" href={kid ? "#/o/lernen/" + kid : "#/o/lernen"}>Fertig</a>
-        {#if art === "training"}<button class="btn btn--primary org-primary" onclick={() => { gebaut = false; pos = 0; richtig = 0; gezaehlt = 0; falsche = []; }}>Noch 10 Aufgaben</button>{/if}
+        {#if falsche.length && art !== "training"}<button class="btn btn--primary org-primary" onclick={falscheNochmal} title="Gleich nochmal probieren – ändert deinen Lernstand nicht"><Icon name="refresh" size={15} />{falsche.length === 1 ? "Die falsche nochmal" : `Die ${new Set(falsche.map((e) => e.schluessel + e.frage.id)).size} falschen nochmal`}</button>{/if}
+        {#if art === "training"}<button class="btn btn--primary org-primary" onclick={neueRunde}>Noch 10 Aufgaben</button>
+        {:else if art !== "lektion" && art !== "faellig"}<button class="btn" onclick={neueRunde}>Noch eine Runde</button>{/if}
+        {#if danach && kid}<a class="btn" class:btn--primary={!falsche.length} class:org-primary={!falsche.length} href={`#/o/lernen/${kid}/${danach.id}`}>Nächste Lektion<Icon name="right" size={15} /></a>{/if}
+        <a class="btn btn--quiet" href={kid ? "#/o/lernen/" + kid : "#/o/lernen"}>Fertig</a>
       </div>
     </div>
   {/if}
@@ -149,6 +158,6 @@
   .falsch { display: grid; gap: 6px; width: 100%; max-width: 520px; margin-top: 10px; text-align: left; }
   .falsch small { color: var(--steel); font-weight: 600; font-size: .76rem; text-transform: uppercase; letter-spacing: .05em; }
   .falsch a { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; background: var(--bg-2); text-decoration: none; color: var(--text); font-size: .9rem; }
-  .ende__a { display: flex; gap: 8px; margin-top: 10px; }
+  .ende__a { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
   @media (max-width: 560px) { .karte { padding: 16px; } }
 </style>

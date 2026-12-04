@@ -3,17 +3,16 @@
   import Icon from "../Icon.svelte";
   import Ring from "./Ring.svelte";
   import { sitzung } from "../../lib/organizer/sitzung.svelte";
-  import { vorschlaege, lernStart } from "../../lib/organizer/lernvorschlag";
+  import { lernen } from "../../lib/lernen/lernen.svelte";
   import { dauer, tagKey, wt, keyZuDatum } from "../../lib/organizer/zeit";
 
   const l = $derived(sitzung.lauf), ziel = $derived(sitzung.einst.ziel), heute = $derived(sitzung.heuteMin);
-  const erster = $derived(l ? null : vorschlaege()[0] ?? null);
   const woche = $derived(sitzung.woche()), hoch = $derived(Math.max(ziel, ...woche.map((t) => t.min)));
   const h = $derived(tagKey(sitzung.jetzt));
+  const faellig = $derived(lernen.anzahlFaellig());
   const satz = $derived(l ? (l.phase === "fokus" ? (l.halt ? "Die Sitzung ist angehalten." : `Sitzung läuft – ${l.ziel.titel}`) : l.phase === "pause" ? "Pause läuft." : "Die Pause ist vorbei – weiter geht's.")
     : heute >= ziel ? "Tagesziel geschafft. Alles Weitere ist Bonus."
-    : heute < 1 ? (erster ? `Heute noch nicht gelernt. Als Nächstes: ${erster.titel}` : "Heute noch nicht gelernt.")
-    : `Noch ${dauer(Math.ceil(ziel - heute))} bis zum Tagesziel.`);
+    : (heute < 1 ? "Heute noch nicht gelernt." : `Noch ${dauer(Math.ceil(ziel - heute))} bis zum Tagesziel.`) + (faellig ? ` ${faellig} ${faellig === 1 ? "Wiederholung ist" : "Wiederholungen sind"} fällig.` : ""));
 </script>
 
 <section class="lk card" class:an={!!l}>
@@ -29,12 +28,12 @@
     {/each}
   </div>
   <p class="satz">{satz}</p>
-  <div class="a">
+  <div class="a" class:frei={!l}>
     {#if l}
       <button class="btn btn--primary org-primary" onclick={() => (sitzung.offen = true)}><span class="num">{l.phase === "bereit" ? "+" : ""}{sitzung.uhr()}</span> · Sitzung öffnen</button>
     {:else}
-      {#if erster}<button class="btn btn--primary org-primary" onclick={() => lernStart(erster.ziel)}><Icon name="play" size={14} fill />Jetzt starten</button>{/if}
-      <button class="btn" class:btn--primary={!erster} class:org-primary={!erster} onclick={() => (sitzung.offen = true)}>{erster ? "Etwas anderes" : "Lernen starten"}</button>
+      {#if faellig}<a class="btn" href="#/o/lernen/abfrage/faellig"><Icon name="refresh" size={14} />Wiederholen</a>{/if}
+      <button class="btn btn--primary org-primary" onclick={() => (sitzung.offen = true)}><Icon name="play" size={14} fill />Lernen starten</button>
     {/if}
   </div>
 </section>
@@ -66,4 +65,6 @@
     .a { grid-area: 3 / 1 / auto / -1; } .a > :global(*) { flex: 1 1 0; justify-content: center; min-width: max-content; }
   }
   @media (max-width: 360px) { .wo { display: none; } }
+  /* am Computer steht der Startknopf schon in der Seitenleiste */
+  @media (min-width: 901px) { .a.frei > .btn--primary { display: none; } }
 </style>

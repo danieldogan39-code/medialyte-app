@@ -6,6 +6,11 @@
   import { KURSE } from "../../lib/lernen/typen";
   import { dauer, tagKey, wt, keyZuDatum, wochenBeginn, relativTag, uhr } from "../../lib/organizer/zeit";
 
+  import { lies, merk } from "../../lib/speicher";
+  // klappbar: auf der Lernen-Startseite zunächst nur eine Zeile, Details auf Tipp (die Wahl merkt sich das Gerät)
+  let { klappbar = false }: { klappbar?: boolean } = $props();
+  let auf = $state(lies("lern:statistik-auf", false));
+  const zeigen = $derived(!klappbar || auf);
   const ziel = $derived(sitzung.einst.ziel), h = $derived(tagKey(sitzung.jetzt));
   const woche = $derived(sitzung.woche()), letzte = $derived(sitzung.woche(-1));
   const sum = $derived(woche.reduce((n, t) => n + t.min, 0)), sumAlt = $derived(letzte.reduce((n, t) => n + t.min, 0));
@@ -19,11 +24,18 @@
   const ART: Record<string, string> = { frei: "frei gelernt", aufgabe: "Aufgabe", lesen: "gelesen", abfrage: "Abfrage", pruefung: "Simulation", arbeit: "Hausarbeit" };
 </script>
 
-<section class="ls card">
+<section class="ls card" class:zu={!zeigen} class:unten={klappbar}>
   <div class="kopf">
-    <h2><Icon name="clock" size={17} />Deine Lernzeit</h2>
-    <button class="btn btn--s" class:btn--primary={!sitzung.lauf} class:org-primary={!sitzung.lauf} onclick={() => (sitzung.offen = true)}><Icon name="play" size={13} fill />{sitzung.lauf ? "Sitzung öffnen" : "Lernen starten"}</button>
+    {#if klappbar}
+      <button class="klapp" aria-expanded={auf} onclick={() => (auf = merk("lern:statistik-auf", !auf))}>
+        <h2><Icon name="clock" size={17} />Deine Lernzeit</h2>
+        {#if !auf}<span class="kurz num">Heute {dauer(Math.floor(sitzung.heuteMin))} · Woche {dauer(Math.round(sum))}{sitzung.serie ? ` · ${sitzung.serie} ${sitzung.serie === 1 ? "Tag" : "Tage"} in Folge` : ""}</span>{/if}
+        <Icon name="down" size={15} />
+      </button>
+    {:else}<h2><Icon name="clock" size={17} />Deine Lernzeit</h2>{/if}
+    {#if !klappbar}<button class="btn btn--s" class:btn--primary={!sitzung.lauf} class:org-primary={!sitzung.lauf} onclick={() => (sitzung.offen = true)}><Icon name="play" size={13} fill />{sitzung.lauf ? "Sitzung öffnen" : "Lernen starten"}</button>{/if}
   </div>
+  {#if zeigen}
   <div class="kacheln">
     <span><small>Heute</small><b class="num">{dauer(Math.floor(sitzung.heuteMin))}</b><em>Ziel {dauer(ziel)}</em></span>
     <span><small>Diese Woche</small><b class="num">{dauer(Math.round(sum))}</b><em>{sumAlt >= 1 ? `letzte Woche ${dauer(Math.round(sumAlt))}` : "erste Woche mit Timer"}</em></span>
@@ -61,11 +73,18 @@
       </ul>
     </details>
   {/if}
+  {/if}
 </section>
 
 <style>
   .ls { display: grid; gap: 14px; padding: 16px; border-radius: 20px; margin-bottom: 18px; }
   .kopf { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .ls.zu { padding-block: 10px; }
+  .ls.unten { margin-top: 22px; }
+  .klapp { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .klapp > :global(svg:last-child) { margin-left: auto; color: var(--steel); transition: transform .25s ease; }
+  .klapp[aria-expanded="true"] > :global(svg:last-child) { transform: rotate(180deg); }
+  .kurz { color: var(--text-2); font-size: .86rem; }
   h2 { display: flex; align-items: center; gap: 8px; font-size: 1.02rem; }
   .kacheln { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .kacheln span { display: grid; gap: 1px; padding: 10px 12px; border-radius: 14px; background: var(--panel-2); min-width: 0; }

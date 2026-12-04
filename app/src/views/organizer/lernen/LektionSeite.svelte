@@ -27,9 +27,38 @@
   $effect(() => { if (x && !besuch) { const l = x.lektion; besuch = untrack(() => sitzung.betreten(lektionsZiel(kid, l))); } });
   $effect(() => () => sitzung.verlassen(besuch));
 
+  // Inhaltsverzeichnis der Lektion: Abschnitte mit eigener Überschrift, Beispiele, Rechner, Tabellen
+  const rein = (t: string) => t.replace(/\$[^$]*\$/g, "").replace(/[*_`]/g, "").replace(/\s*\((Folien?|S\.|Aufgabensammlung)[^)]*\)/g, "").replace(/[:.]\s*$/, "").replace(/\s+/g, " ").trim();
+  const inhaltsListe = $derived.by(() => {
+    if (!x) return [];
+    const out: { i: number; titel: string; art: string }[] = [];
+    x.lektion.inhalt.forEach((b, i) => {
+      let titel = "", art = "";
+      if (b.t === "text") { const m = /^\*\*([^*]{3,70})\*\*/.exec(b.md.trim()); if (m) { titel = m[1]; art = "Abschnitt"; } }
+      else if (b.t === "beispiel") { titel = b.titel; art = "Beispiel"; }
+      else if (b.t === "regler") { titel = b.titel; art = "Zum Ausprobieren"; }
+      else if (b.t === "tabelle" && b.titel) { titel = b.titel; art = "Tabelle"; }
+      else if (b.t === "aufdecken") { titel = b.frage.length > 72 ? b.frage.slice(0, 72).replace(/\s+\S*$/, "") + " …" : b.frage; art = "Erst selbst überlegen"; }
+      titel = rein(titel);
+      if (titel && titel !== "Alltagsbild") out.push({ i, titel, art });
+    });
+    return out;
+  });
+  function springe(i: number) { document.getElementById("lb" + i)?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  // Lesefortschritt: wie weit die Erklärung schon durchgescrollt ist
+  let artikel = $state<HTMLElement | null>(null), fort = $state(0);
+  $effect(() => {
+    if (!artikel) return;
+    const el = artikel, f = () => { const r = el.getBoundingClientRect(), weg = r.height - innerHeight * 0.6; fort = weg <= 0 ? 1 : Math.max(0, Math.min(1, (innerHeight * 0.4 - r.top) / weg)); };
+    f(); addEventListener("scroll", f, { passive: true }); addEventListener("resize", f);
+    return () => { removeEventListener("scroll", f); removeEventListener("resize", f); };
+  });
+  const praxisZahl = $derived(x ? x.lektion.fragen.filter(istPraxis).length : 0);
+
   async function abfragen() { await lernen.alsGelesen(kid, id); router.geh(`/o/lernen/abfrage/lektion/${kid}/${id}`); }
 </script>
 
+<div class="lesebalken" style="--f: {kopf.farbe}" aria-hidden="true"><i style="transform: scaleX({fort})"></i></div>
 <div class="lek" style="--f: {kopf.farbe}">
   <nav class="brot"><a href="#/o/lernen">Lernen</a><Icon name="right" size={12} /><a href={"#/o/lernen/" + kid}>{kopf.titel}</a>{#if x}<Icon name="right" size={12} /><span>{x.kapitel.titel}</span>{/if}</nav>
 
@@ -49,13 +78,25 @@
           {#each MARKEN.filter((m) => l.marken![m]?.length && kurs.marken![m]) as m (m)}<Marke marke={[m]} legende={kurs.marken} folien={l.marken[m]} {wort} />{/each}
         </a>
       {/if}
+      <div class="oben-a">
+        <button class="btn btn--primary org-primary" onclick={abfragen} title="Erst probieren, dann nur nachlesen, was nicht sitzt"><Icon name="check" size={15} />{gelesen ? "Abfragen" : "Direkt abfragen"} ({l.fragen.length})</button>
+        {#if praxisZahl}<a class="btn" href={`#/o/lernen/abfrage/praxis/${kid}/${id}`}><Icon name="stift" size={15} />Praxis ({praxisZahl})</a>{/if}
+        {#if l.generatoren?.length}<a class="btn" href="#uebungen" onclick={(e) => { e.preventDefault(); document.getElementById("uebungen")?.scrollIntoView({ behavior: "smooth" }); }}><Icon name="refresh" size={15} />Rechentraining ({l.generatoren.length})</a>{/if}
+      </div>
+      {#if inhaltsListe.length >= 3}
+        <details class="toc">
+          <summary><Icon name="liste" size={15} />In dieser Lektion<span class="num">{inhaltsListe.length}</span><Icon name="down" size={14} /></summary>
+          <ol>{#each inhaltsListe as e (e.i)}<li><button onclick={() => springe(e.i)}><small>{e.art}</small>{e.titel}</button></li>{/each}</ol>
+        </details>
+      {/if}
     </header>
 
-    <article class="inhalt">
+    <article class="inhalt" bind:this={artikel}>
       {#each l.inhalt as b, i (i)}
         {@const v = l.inhalt[i - 1]}
         {#if !(b.t === "grafik" && v?.t === "beispiel" && v.aufgabe)}
           {@const n = l.inhalt[i + 1]}
+          <span class="anker" id={"lb" + i}></span>
           {#if b.marke && kurs.marken}<div class="mkz"><Marke marke={b.marke} legende={kurs.marken} folien={b.folien} {wort} /></div>{/if}
           <Baustein {b} farbe={kopf.farbe} loesung={b.t === "beispiel" && b.aufgabe && n?.t === "grafik" ? n : undefined} />
         {/if}
@@ -65,7 +106,7 @@
         · <button class="skript" onclick={() => lernen.skriptOeffnen(kurs.skripte![0].datei, s)}><Icon name="external" size={13} />{s ? `Im Skript ansehen (Folie ${s})` : "Skript öffnen"}</button>{/if}</p>{/if}
     </article>
 
-    <section class="ende card">
+    <section class="ende card" id="uebungen">
       <div><b>Jetzt prüfen, ob es sitzt</b><span class="muted">{l.fragen.length} Fragen zu dieser Lektion. Falsche kommen in der Abfrage gleich nochmal und danach öfter, bis sie sitzen.</span></div>
       <div class="ende__a">
         <button class="btn btn--primary org-primary" onclick={abfragen}><Icon name="check" size={15} />{gelesen ? "Nochmal abfragen" : "Gelesen – jetzt abfragen"}</button>
@@ -99,6 +140,24 @@
   .ziel .md :global(ul) { margin: 0; padding-left: 1.2em; }
   .ziel .md :global(p) { margin: 0; }
   .inhalt { display: grid; gap: 18px; }
+  .anker { display: block; height: 0; margin-bottom: -18px; scroll-margin-top: calc(70px + env(safe-area-inset-top)); }
+  .lesebalken { position: fixed; z-index: 40; left: 0; right: 0; top: 0; height: 3px; pointer-events: none; }
+  .lesebalken i { display: block; height: 100%; background: var(--f); transform-origin: left; transition: transform .15s linear; }
+  @media (min-width: 901px) { .lesebalken { left: 248px; } }
+  @media (max-width: 900px) { .lesebalken { top: calc(50px + env(safe-area-inset-top)); } }
+  .oben-a { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  @media (max-width: 560px) { .oben-a > :global(*) { flex: 1 1 auto; justify-content: center; } }
+  .toc { border-radius: 14px; border: 1px solid var(--line); background: rgba(203, 215, 235, .03); padding: 0 12px; }
+  .toc summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; color: var(--text); font-weight: 500; }
+  .toc summary::-webkit-details-marker { display: none; }
+  .toc summary .num { color: var(--steel); font-weight: 400; font-size: .84rem; }
+  .toc summary > :global(svg:last-child) { margin-left: auto; color: var(--steel); transition: transform .25s ease; }
+  .toc[open] summary > :global(svg:last-child) { transform: rotate(180deg); }
+  .toc ol { list-style: none; margin: 0; padding: 0 0 8px; display: grid; }
+  .toc li + li { border-top: 1px solid var(--line); }
+  .toc button { width: 100%; display: grid; gap: 1px; padding: 9px 2px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: .92rem; text-align: left; cursor: pointer; }
+  .toc button small { color: var(--steel); font-size: .7rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+  @media (hover: hover) and (pointer: fine) { .toc button:hover { color: var(--text); } }
   .quelle { font-size: .8rem; color: var(--steel); margin: 0; }
   .skript { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; color: var(--f); font: inherit; cursor: pointer; text-decoration: underline; }
   .ende { display: grid; gap: 12px; margin-top: 30px; padding: 18px; border-radius: 18px; border-color: color-mix(in srgb, var(--f) 40%, transparent); background: color-mix(in srgb, var(--f) 7%, var(--panel)); }

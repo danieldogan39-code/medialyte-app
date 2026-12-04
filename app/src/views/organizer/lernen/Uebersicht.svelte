@@ -3,10 +3,13 @@
   import Icon from "../../../components/Icon.svelte";
   import Ring from "../../../components/organizer/Ring.svelte";
   import LernStatistik from "../../../components/organizer/LernStatistik.svelte";
+  import LernSuche from "../../../components/lernen/LernSuche.svelte";
+  import { sitzung } from "../../../lib/organizer/sitzung.svelte";
+  import { vorschlaege, lernStart } from "../../../lib/organizer/lernvorschlag";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { org } from "../../../lib/organizer/org.svelte";
   import { daten } from "../../../lib/daten.svelte";
-  import { KURSE, type KursKopf } from "../../../lib/lernen/typen";
+  import { KURSE } from "../../../lib/lernen/typen";
   import { tageBis, tagKey, uhr, wt, dm } from "../../../lib/organizer/zeit";
 
   const faellig = $derived(lernen.anzahlFaellig());
@@ -40,8 +43,10 @@
     try { const r = await lernen.planAnlegen(KURSE.map((k) => k.id)); daten.melden(r.neu ? `${r.neu} ${r.neu === 1 ? "Lerneinheit" : "Lerneinheiten"} in deinen Kalender geplant` : r.angepasst ? "Lernplan an die aktualisierten Lektionen angepasst" : "Alles ist schon eingeplant"); }
     finally { plant = false; }
   }
+  // Ist heute nichts geplant, stehen in der Heute-Karte die nächsten sinnvollen Schritte
+  const vor = $derived(vorschlaege().filter((v) => v.id !== "faellig").slice(0, 3));
+  const schwach = $derived(Object.values(lernen.stand).filter((s) => !s.schluessel.startsWith("gelesen:") && !s.schluessel.startsWith("gen:") && (s.box <= 1 || s.falsch > s.richtig)).length);
   const laeufeVon = (id: string) => lernen.laeufe.filter((l) => l.kurs === id);
-  const vorbereitung = (k: KursKopf) => { const kurs = lernen.kurse[k.id]; if (!kurs) return 0; const s = lernen.kursStand(kurs); return s.lektionen ? s.gelesen / s.lektionen : 0; };
 </script>
 
 <header class="kopf">
@@ -55,6 +60,8 @@
   </div>
 </header>
 
+<LernSuche />
+
 <div class="oben">
   <section class="heute card">
     <div class="h-kopf">
@@ -64,43 +71,42 @@
     {#if heute.length}
       <ol class="h-liste">
         {#each heute as x (x.a.id)}
-          <li class:fertig={!!x.a.erledigt} style="--f: {x.kopf.farbe}">
+          <li class:fertig={!!x.a.erledigt} class:dran={x.a.id === heuteOffen[0]?.a.id} style="--f: {x.kopf.farbe}">
             <a href={x.link}>
               <span class="h-zeit num">{uhr(x.a.geplant!)}</span>
               <i class="h-pkt"></i>
-              <span class="h-lek"><b>{x.titel}</b><small>{x.kopf.titel} · {x.a.dauer_min} Min.</small></span>
-              {#if x.a.erledigt}<Icon name="check" size={16} />{:else}<Icon name="right" size={15} />{/if}
+              <span class="h-lek"><b>{x.titel}</b><small>{x.kopf.titel} · {x.a.dauer_min} Min.{x.a.id === heuteOffen[0]?.a.id ? " · als Nächstes" : ""}</small></span>
+              {#if x.a.erledigt}<Icon name="check" size={16} />{:else if x.a.id === heuteOffen[0]?.a.id}<span class="h-los"><Icon name="play" size={12} fill /></span>{:else}<Icon name="right" size={15} />{/if}
             </a>
           </li>
         {/each}
       </ol>
+    {:else if vor.length}
+      <!-- nichts geplant: die nächsten sinnvollen Schritte -->
+      <ol class="h-liste">
+        {#each vor as v, i (v.id)}
+          <li class:dran={i === 0} style="--f: {v.farbe}">
+            <button onclick={() => lernStart(v.ziel)}>
+              <i class="h-pkt"></i>
+              <span class="h-lek"><b>{v.titel}</b><small>{v.kopf} · {v.unter}</small></span>
+              {#if i === 0}<span class="h-los"><Icon name="play" size={12} fill /></span>{:else}<Icon name="right" size={15} />{/if}
+            </button>
+          </li>
+        {/each}
+      </ol>
     {/if}
-    <a class="wdh" class:leer={!faellig} href={faellig ? "#/o/lernen/abfrage/faellig" : "#/o/lernen/abfrage/neu"}>
-      <Icon name="refresh" size={16} />
-      <span>{faellig ? `${faellig} ${faellig === 1 ? "Wiederholung" : "Wiederholungen"} fällig` : "Keine Wiederholung fällig – neue Fragen üben"}</span>
-      <Icon name="right" size={14} />
-    </a>
   </section>
 
   <section class="zeit card">
-    <div class="h-kopf"><span class="h-ic z"><Icon name="target" size={18} /></span><span class="h-t"><small>Klausuren</small><b>Wie weit du bist</b></span></div>
-    <ol class="z-liste">
-      {#each kurse as { kopf } (kopf.id)}
-        {@const n = tageBis(lernen.klausur(kopf))}
-        {@const v = vorbereitung(kopf)}
-        <li style="--f: {kopf.farbe}">
-          <a href={"#/o/lernen/" + kopf.id}>
-            <span class="z-datum"><b>{wt(lernen.klausur(kopf))}</b><small class="num">{dm(lernen.klausur(kopf))}</small></span>
-            <span class="z-mitte"><b>{kopf.titel}</b><span class="z-balken"><i style="width:{Math.max(2, v * 100)}%"></i></span></span>
-            <span class="z-tage num">{Math.max(0, n)}<small>{n === 1 ? "Tag" : "Tage"}</small></span>
-          </a>
-        </li>
-      {/each}
-    </ol>
+    <div class="h-kopf"><span class="h-ic z"><Icon name="check" size={17} /></span><span class="h-t"><small>Üben</small><b>{faellig ? `${faellig} ${faellig === 1 ? "Wiederholung" : "Wiederholungen"} fällig` : "Schnell eine Runde"}</b></span></div>
+    <div class="schnell">
+      <a class:an={faellig > 0} href="#/o/lernen/abfrage/faellig"><Icon name="refresh" size={15} /><span><b>Wiederholen</b><small>{faellig ? `${faellig} fällig` : "nichts fällig"}</small></span></a>
+      <a class:an={schwach > 0} href="#/o/lernen/abfrage/schwach"><Icon name="flame" size={15} /><span><b>Schwachstellen</b><small>{schwach ? `${schwach} ${schwach === 1 ? "Frage" : "Fragen"}` : "keine"}</small></span></a>
+      <a href="#/o/lernen/abfrage/neu"><Icon name="sparkles" size={15} /><span><b>Neue Fragen</b><small>aus gelesenen Lektionen</small></span></a>
+      <button class:an={!!sitzung.lauf} onclick={() => (sitzung.offen = true)}><Icon name="clock" size={15} /><span><b>Lerntimer</b><small class="num">{sitzung.lauf ? `läuft · ${sitzung.lauf.phase === "bereit" ? "+" : ""}${sitzung.uhr()}` : `${sitzung.einst.fokus} · ${sitzung.einst.pause} Min.`}</small></span></button>
+    </div>
   </section>
 </div>
-
-<LernStatistik />
 
 {#if ungeplant || veraltet}
   <div class="planen card">
@@ -161,6 +167,8 @@
   {/each}
 </div>
 
+<LernStatistik klappbar />
+
 <style>
   .kopf { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
   .kopf h1 { margin: 0; }
@@ -180,28 +188,30 @@
   .h-t { display: grid; line-height: 1.25; min-width: 0; }
   .h-t small { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--steel); }
   .h-t b { font-size: 1.04rem; color: var(--text); }
-  .h-liste, .z-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-  .h-liste a, .z-liste a { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 12px; text-decoration: none; color: inherit; min-width: 0; transition: background .2s; }
-  @media (hover: hover) and (pointer: fine) { .h-liste a:hover, .z-liste a:hover { background: var(--hover); } }
+  .h-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .h-liste a { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 12px; text-decoration: none; color: inherit; min-width: 0; transition: background .2s; }
+  @media (hover: hover) and (pointer: fine) { .h-liste a:hover { background: var(--hover); } }
   .h-zeit { width: 42px; flex: none; font-size: .84rem; color: var(--steel); }
   .h-pkt { width: 9px; height: 9px; border-radius: 50%; background: var(--f); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--f) 20%, transparent); }
   .h-lek { display: grid; flex: 1; min-width: 0; }
-  .h-lek b, .z-mitte b { font-weight: 600; font-size: .93rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-lek b { font-weight: 600; font-size: .93rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .h-lek small { color: var(--steel); font-size: .76rem; }
   .h-liste :global(svg) { color: var(--steel); flex: none; }
   .fertig .h-lek b { text-decoration: line-through; color: var(--steel); }
   .fertig :global(svg) { color: var(--ok) !important; }
-  .wdh { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 14px; background: rgba(180, 140, 255, .14); border: 1px solid rgba(180, 140, 255, .35); color: var(--text); text-decoration: none; font-weight: 600; font-size: .92rem; }
-  .wdh span { flex: 1; min-width: 0; }
-  .wdh.leer { background: var(--bg-2); border-color: var(--line); color: var(--text-2); font-weight: 500; }
-  .z-datum { width: 46px; flex: none; display: grid; text-align: center; line-height: 1.15; }
-  .z-datum b { color: var(--f); font-size: .8rem; text-transform: uppercase; }
-  .z-datum small { color: var(--text-2); font-size: .82rem; }
-  .z-mitte { display: grid; gap: 6px; flex: 1; min-width: 0; }
-  .z-balken { height: 5px; border-radius: 3px; background: rgba(203, 215, 235, .1); overflow: hidden; }
-  .z-balken i { display: block; height: 100%; border-radius: 3px; background: var(--f); transition: width .8s var(--ease); }
-  .z-tage { display: grid; justify-items: end; font-size: 1.25rem; font-weight: 700; color: var(--f); line-height: 1; flex: none; }
-  .z-tage small { font-size: .66rem; font-weight: 600; color: var(--steel); }
+  .h-liste button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 10px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+  .dran > a, .dran > button { background: color-mix(in srgb, var(--f) 12%, transparent); }
+  .h-los { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--f); color: #0A1220; flex: none; }
+  .h-los :global(svg) { color: #0A1220 !important; }
+  .schnell { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .schnell > * { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 13px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text-2); font: inherit; text-align: left; text-decoration: none; cursor: pointer; min-width: 0; }
+  .schnell > * > :global(svg) { flex: none; color: var(--steel); }
+  .schnell span { display: grid; line-height: 1.25; min-width: 0; }
+  .schnell b { color: var(--text); font-weight: 500; font-size: .9rem; }
+  .schnell small { color: var(--steel); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .schnell .an { border-color: rgba(180, 140, 255, .45); background: rgba(180, 140, 255, .12); }
+  .schnell .an > :global(svg) { color: #CDB8FF; }
+  @media (hover: hover) and (pointer: fine) { .schnell > *:hover { border-color: var(--line-2); } }
 
   .planen { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border-radius: 16px; margin-top: 14px; border-style: dashed; border-color: rgba(180, 140, 255, .45); }
   .planen span { display: grid; gap: 2px; flex: 1 1 260px; min-width: 0; }
