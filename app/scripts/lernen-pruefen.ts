@@ -80,6 +80,7 @@ function klausuraufbau(id: string, k: Kurs) {
     }
     for (const f of l.fragen) {
       if (f.teil !== undefined && !((l.teil?.[f.teil] ?? 0) > 0)) F(`${o}/${f.id}/teil`, `Teil ${f.teil} hat in der Lektion kein Gewicht`);
+      if (f.gewicht !== undefined && !(typeof f.gewicht === "number" && f.gewicht > 0 && f.gewicht <= 50)) F(`${o}/${f.id}/gewicht`, "muss eine Zahl über 0 sein (höchstens 50)");
       if (f.hilfe !== undefined) { if (!Array.isArray(f.hilfe) || !f.hilfe.length || f.hilfe.some((h) => typeof h !== "string" || !h.trim())) F(`${o}/${f.id}/hilfe`, "muss eine nicht leere Liste aus Texten sein"); else f.hilfe.forEach((h) => formeln(`${o}/${f.id}/hilfe`, h)); }
     }
     if (l.ansatz !== undefined) { if (!l.ansatz.trim()) F(o + "/ansatz", "leer"); formeln(o + "/ansatz", l.ansatz); }
@@ -175,7 +176,7 @@ for (const id of kurse) {
   if (k.id !== id) F(id, `id ist „${k.id}“`);
   formeln(id + "/format", k.format);
   // Skript-Markierungen: jede verwendete Markierung braucht einen Eintrag in der Legende des Kurses
-  const MARKEN = ["stern", "gelb", "orange", "grau", "exkurs", "uebersicht"];
+  const MARKEN = ["stern", "gelb", "orange", "grau", "exkurs", "uebersicht", "altklausur", "unterricht", "probeklausur"];
   const marken = (o: string, m: unknown) => { if (m === undefined) return; if (!Array.isArray(m) || !m.length) return F(o, "marke muss eine nicht leere Liste sein");
     for (const x of m) { if (!MARKEN.includes(x)) F(o, `unbekannte Markierung ${x}`); else if (!k.marken?.[x as keyof typeof k.marken]) F(o, `Markierung ${x} fehlt in der Legende des Kurses`); } };
   for (const [m, i] of Object.entries(k.marken ?? {})) { if (!MARKEN.includes(m)) F(id + "/marken", `unbekannte Markierung ${m}`); if (!i.name?.trim() || !i.kurz?.trim() || !i.text?.trim() || !i.ton) F(id + "/marken", `${m}: name, kurz, text und ton sind Pflicht`); }

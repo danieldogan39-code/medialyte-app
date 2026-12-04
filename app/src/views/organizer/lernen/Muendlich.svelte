@@ -9,6 +9,7 @@
   import { router } from "../../../lib/router.svelte";
   import { lies, merk } from "../../../lib/speicher";
   import { inSicht } from "../../../lib/lernen/chips";
+  import { WICHTIG } from "../../../lib/lernen/marken";
   import { untrack } from "svelte";
   import { sitzung } from "../../../lib/organizer/sitzung.svelte";
   import { kursZiel } from "../../../lib/organizer/lernvorschlag";
@@ -19,11 +20,13 @@
   type E = { kurs: Kurs; lektion: Lektion; frage: Extract<Frage, { typ: "frei" | "karte" }>; schluessel: string; wieder?: boolean };
 
   // Einstellungen der Runde (merkt sich das Gerät)
-  let anzahl = $state<number>(lies("lern:mdl-anzahl", 8)), nurGelesen = $state<boolean>(lies("lern:mdl-gelesen", false)), mitKarten = $state<boolean>(lies("lern:mdl-karten", true));
+  let anzahl = $state<number>(lies("lern:mdl-anzahl", 8)), nurGelesen = $state<boolean>(lies("lern:mdl-gelesen", false)), mitKarten = $state<boolean>(lies("lern:mdl-karten", true)), nurWichtig = $state<boolean>(lies("lern:mdl-wichtig", false));
+  const istWichtig = (e: E) => !!e.frage.marke?.some((m) => WICHTIG.includes(m));
   const geladen = $derived(KURSE.filter((k) => lernen.kurse[k.id]));
   const alle = $derived(geladen.flatMap((k) => { const kurs = lernen.kurse[k.id]!; return kurs.kapitel.flatMap((c) => c.lektionen.flatMap((l) => l.fragen.filter(istMuendlich).map((f) => ({ kurs, lektion: l, frage: f, schluessel: lernen.key(k.id, l.id, f.id) }) as E))); }));
   const jeKurs = $derived(geladen.map((k) => ({ k, n: alle.filter((e) => e.kurs.id === k.id).length })));
-  const pool = $derived(alle.filter((e) => (!kid || e.kurs.id === kid) && (!lid || e.lektion.id === lid) && (mitKarten || e.frage.typ === "frei") && (!nurGelesen || lid || lernen.gelesen(e.kurs.id, e.lektion.id))));
+  const pool = $derived(alle.filter((e) => (!kid || e.kurs.id === kid) && (!lid || e.lektion.id === lid) && (mitKarten || e.frage.typ === "frei") && (!nurGelesen || lid || lernen.gelesen(e.kurs.id, e.lektion.id)) && (!nurWichtig || lid || istWichtig(e))));
+  const wichtigZahl = $derived(alle.filter((e) => (!kid || e.kurs.id === kid) && istWichtig(e)).length);
   const lek = $derived(kid && lid && lernen.kurse[kid] ? lernen.finde(lernen.kurse[kid]!, lid)?.lektion ?? null : null);
 
   let liste = $state<E[]>([]), pos = $state(0), laeuft = $state(false), gewusst = $state(0), gezaehlt = $state(0), schwach = $state<E[]>([]);
@@ -155,6 +158,7 @@
           </div>
           <label class="wz"><input type="checkbox" checked={mitKarten} onchange={(e) => (mitKarten = merk("lern:mdl-karten", (e.currentTarget as HTMLInputElement).checked))}> Auch kurze Fragen (Begriffe, Definitionen)</label>
           <label class="wz"><input type="checkbox" checked={nurGelesen} onchange={(e) => (nurGelesen = merk("lern:mdl-gelesen", (e.currentTarget as HTMLInputElement).checked))}> Nur aus Lektionen, die ich schon gelesen habe</label>
+          {#if wichtigZahl}<label class="wz"><input type="checkbox" checked={nurWichtig} onchange={(e) => (nurWichtig = merk("lern:mdl-wichtig", (e.currentTarget as HTMLInputElement).checked))}> Nur besonders Wichtiges: Altklausur, Unterricht, Probeklausur ({wichtigZahl})</label>{/if}
         </div>
       {/if}
       <button class="btn btn--primary org-primary gross" disabled={!pool.length} onclick={() => starten()}><Icon name="play" size={15} fill />{!geladen.length ? "Lädt …" : !pool.length ? "Dazu gibt es noch keine Fragen" : lid ? `${pool.length} ${pool.length === 1 ? "Frage" : "Fragen"} mündlich` : `${Math.min(anzahl, pool.length)} Fragen mündlich`}</button>

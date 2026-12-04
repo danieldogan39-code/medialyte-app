@@ -3,7 +3,7 @@
   import Icon from "../../../components/Icon.svelte";
   import Baustein from "../../../components/lernen/Baustein.svelte";
   import Marke from "../../../components/lernen/Marke.svelte";
-  import { MARKEN } from "../../../lib/lernen/marken";
+  import { MARKEN, wichtigIn } from "../../../lib/lernen/marken";
   import { istPraxis } from "../../../lib/lernen/pruefen";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { md, mdZeile } from "../../../lib/lernen/md";
@@ -78,6 +78,15 @@
       <h1>{l.titel}</h1>
       {#if wert}<p class="kp" title="Gewichtet nach den Punkten der Klausur – Einzelheiten unter „Stand je Klausurteil“ auf der Fachseite"><Icon name="target" size={13} />Zählt für: {wert.e.teile.map((t) => t.titel).join(" und ")} · {wert.sicher ? "etwa" : "geschätzt"} {pkt(wert.e.gesamt)} von {wert.summe} Klausurpunkten{wert.e.offen < wert.e.gesamt - 0.05 ? `, ${pkt(wert.e.offen)} davon noch offen` : ""}</p>{/if}
       <div class="ziel"><b>Danach kannst du</b><div class="md">{@html md(l.ziel)}</div></div>
+      {#if kurs.marken && wichtigIn(l).length}
+        {@const wm = wichtigIn(l)}
+        {@const n = l.fragen.filter((f) => f.marke?.some((m) => wm.includes(m))).length}
+        <a class="mks wichtig" href={`#/o/lernen/${kid}`} title="Was die Marken bedeuten, steht auf der Kursseite">
+          <b>Besonders wichtig</b>
+          <Marke marke={wm} legende={kurs.marken} />
+          <small>{n === l.fragen.length ? "alle Fragen dieser Lektion" : `${n} von ${l.fragen.length} Fragen`}</small>
+        </a>
+      {/if}
       {#if l.marken && kurs.marken}
         <a class="mks" href={`#/o/lernen/${kid}`} title="Was die Markierungen bedeuten, steht auf der Kursseite">
           <b>Im Skript markiert</b>
@@ -143,6 +152,9 @@
   .ziel { display: grid; gap: 4px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--f) 8%, var(--panel)); border: 1px solid color-mix(in srgb, var(--f) 30%, transparent); }
   .mks { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; padding: 9px 14px; border-radius: 14px; background: rgba(203, 215, 235, .04); border: 1px solid var(--line); }
   .mks b { font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; color: var(--steel); }
+  .mks.wichtig { border-color: color-mix(in srgb, #FF7A6B 40%, var(--line)); background: color-mix(in srgb, #FF7A6B 6%, transparent); text-decoration: none; }
+  .mks.wichtig b { color: #FF9A8D; }
+  .mks.wichtig small { color: var(--steel); font-size: .78rem; }
   /* Markierung sitzt rechts über dem Baustein – wie der Stern oben rechts auf der Folie */
   .mkz { display: flex; justify-content: flex-end; margin: 14px 0 -8px; }
   .ziel b { font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; color: var(--f); }

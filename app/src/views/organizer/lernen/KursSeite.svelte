@@ -3,7 +3,7 @@
   import Icon from "../../../components/Icon.svelte";
   import Ring from "../../../components/organizer/Ring.svelte";
   import Marke from "../../../components/lernen/Marke.svelte";
-  import { MARKEN, markenZahlen } from "../../../lib/lernen/marken";
+  import { MARKEN, WICHTIG, markenZahlen, wichtigIn } from "../../../lib/lernen/marken";
   import { istPraxis } from "../../../lib/lernen/pruefen";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { md } from "../../../lib/lernen/md";
@@ -88,6 +88,24 @@
 
 {#if kurs}<KlausurTeile {kurs} {kopf} />{/if}
 
+{#if kurs?.marken && mz && WICHTIG.some((m) => kurs.marken![m])}
+  <section class="wichtig card">
+    <h2><Icon name="blitz" size={16} />Besonders wichtig</h2>
+    <p class="muted">Belege dafür, was in der Klausur drankommt. Diese Fragen wiegen im Stand je Klausurteil und im Notfallplan mehrfach – lern sie zuerst.</p>
+    <ul>
+      {#each WICHTIG.filter((m) => kurs.marken![m]) as m (m)}
+        {@const i = kurs.marken[m]!}
+        {@const z = mz.get(m)}
+        <li>
+          <span class="mk"><Marke marke={[m]} legende={kurs.marken} /></span>
+          <span class="mt"><span class="md">{@html md(i.text)}</span>{#if z}<small>{z.fragen} {z.fragen === 1 ? "Frage" : "Fragen"} hier im Kurs</small>{/if}</span>
+          {#if z && z.fragen}<a class="btn btn--s btn--primary org-primary" href={`#/o/lernen/abfrage/marke/${id}/${m}`}><Icon name="check" size={14} />Abfragen</a>{/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
+
 {#if kurs?.markenText}
   <details class="marken card" style="--f: {kopf.farbe}">
     <summary><h2>Was das Skript als klausurrelevant markiert</h2>{#if kurs.marken}<span class="mk-kurz">{#each MARKEN.filter((m) => kurs.marken![m]) as m (m)}<Marke marke={[m]} legende={kurs.marken} />{/each}</span>{/if}<Icon name="down" size={15} /></summary>
@@ -138,7 +156,7 @@
             <li class:fertig={g && w >= 0.75} class:halb={g && w < 0.75} class:dran={l.id === nx?.id}>
               <a href={`#/o/lernen/${id}/${l.id}`}>
                 <span class="knoten">{#if g && w >= 0.75}<Icon name="check" size={14} />{:else if g}<i style="--w:{w}"></i>{/if}</span>
-                <span class="lt"><b>{#if l.art === "lerncheck"}<em class="lc">Lerncheck</em>{:else if l.art === "uebung"}<em class="lc">Übung</em>{/if}{l.titel}</b><small>{l.dauer_min} Min. · {l.fragen.length} Fragen{l.generatoren?.length ? " · Rechentraining" : ""}{p?.geplant && !g ? ` · geplant ${tagKurz(p.geplant)}, ${uhr(p.geplant)}` : p?.spaeter && !g ? " · wenn Zeit bleibt" : ""}{#if l.marken?.stern?.length && kurs.marken?.stern} · <em class="st" title="Sternfolien in dieser Lektion">★ {l.marken.stern.length}</em>{/if}</small></span>
+                <span class="lt"><b>{#if l.art === "lerncheck"}<em class="lc">Lerncheck</em>{:else if l.art === "uebung"}<em class="lc">Übung</em>{/if}{l.titel}</b><small>{l.dauer_min} Min. · {l.fragen.length} Fragen{l.generatoren?.length ? " · Rechentraining" : ""}{p?.geplant && !g ? ` · geplant ${tagKurz(p.geplant)}, ${uhr(p.geplant)}` : p?.spaeter && !g ? " · wenn Zeit bleibt" : ""}{#if l.marken?.stern?.length && kurs.marken?.stern} · <em class="st" title="Sternfolien in dieser Lektion">★ {l.marken.stern.length}</em>{/if}{#if kurs.marken && wichtigIn(l).length}<span class="lw-m"><Marke marke={wichtigIn(l)} legende={kurs.marken} /></span>{/if}</small></span>
                 <span class="lw num">{g ? Math.round(w * 100) + " %" : "neu"}</span>
               </a>
             </li>
@@ -185,6 +203,18 @@
   .w-t em { color: var(--steel); font-style: normal; font-size: .82rem; }
   .w-a { display: flex; gap: 8px; flex-wrap: wrap; }
   @media (max-width: 560px) { .w-a { width: 100%; } .w-a > :global(*) { flex: 1 1 0; justify-content: center; } }
+  .wichtig { margin-top: 12px; padding: 14px 16px; border-color: color-mix(in srgb, #FF7A6B 38%, var(--line)); }
+  .wichtig h2 { margin: 0; font-size: 1rem; letter-spacing: -.01em; display: flex; align-items: center; gap: 7px; }
+  .wichtig h2 :global(svg) { color: #FF7A6B; }
+  .wichtig > p { margin: 4px 0 0; font-size: .88rem; line-height: 1.5; }
+  .wichtig ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .wichtig li { display: grid; grid-template-columns: 118px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .wichtig .mt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .wichtig .mt .md { color: var(--text-2); font-size: .9rem; line-height: 1.5; }
+  .wichtig .mt .md :global(p) { margin: 0; }
+  .wichtig .mt small { color: var(--steel); font-size: .78rem; }
+  @media (max-width: 700px) { .wichtig li { grid-template-columns: minmax(0, 1fr); gap: 8px; } .wichtig li .btn { justify-self: start; } }
+  .lw-m { display: inline-flex; margin-left: 8px; vertical-align: middle; }
   .marken { margin-top: 12px; padding: 4px 16px; }
   .marken[open] { padding-bottom: 14px; }
   .marken summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 44px; cursor: pointer; list-style: none; }

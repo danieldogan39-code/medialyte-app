@@ -5,6 +5,8 @@
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { BESTEHEN, RESERVE, ZIEL, type NotEintrag, type NotKurs } from "../../../lib/lernen/notfall";
   import type { KursId } from "../../../lib/lernen/typen";
+  import Marke from "../../../components/lernen/Marke.svelte";
+  import { wichtigIn } from "../../../lib/lernen/marken";
   import { pkt, teileVon } from "../../../lib/lernen/klausur";
   import { md, mdZeile } from "../../../lib/lernen/md";
   import { sitzung } from "../../../lib/organizer/sitzung.svelte";
@@ -179,7 +181,7 @@
             {#each zeig as e, i (e.l.id)}
               <li class:vorgezogen={e.stufe === 0}><a href={link(k, e)}>
                 <span class="nr num">{i + 1}</span>
-                <span class="lt"><b>{@html mdZeile(e.l.titel)}</b><small>{#if e.stufe === 0}<em>vorgezogen</em>{/if}{e.teil || kapTitel(e.kapitel)} · {e.gelesen ? `nur noch ${e.fragenOffen} ${e.fragenOffen === 1 ? "Frage" : "Fragen"} abfragen` : "neu"}</small></span>
+                <span class="lt"><b>{@html mdZeile(e.l.titel)}</b><small>{#if e.stufe === 0}<em>vorgezogen</em>{/if}{e.teil || kapTitel(e.kapitel)} · {e.gelesen ? `nur noch ${e.fragenOffen} ${e.fragenOffen === 1 ? "Frage" : "Fragen"} abfragen` : "neu"}{#if k.kurs.marken && wichtigIn(e.l).length}<span class="lw-m"><Marke marke={wichtigIn(e.l)} legende={k.kurs.marken} /></span>{/if}</small></span>
                 <span class="lz num"><b>{e.punkte >= 0.05 ? `${pkt(e.punkte)} P.` : "Grundlage"}</b><small>{dauer(e.min)}</small></span>
               </a></li>
             {/each}
@@ -195,7 +197,7 @@
             <ol class="liste klein">
               {#each [...k.spaeter].sort((a, b) => b.dichte - a.dichte) as e (e.l.id)}
                 <li><a href={link(k, e)}>
-                  <span class="lt"><b>{@html mdZeile(e.l.titel)}</b><small>{e.teil || kapTitel(e.kapitel)}{e.gelesen ? " · schon gelesen" : ""}</small></span>
+                  <span class="lt"><b>{@html mdZeile(e.l.titel)}</b><small>{e.teil || kapTitel(e.kapitel)}{e.gelesen ? " · schon gelesen" : ""}{#if k.kurs.marken && wichtigIn(e.l).length}<span class="lw-m"><Marke marke={wichtigIn(e.l)} legende={k.kurs.marken} /></span>{/if}</small></span>
                   <span class="lz num"><b>{pkt(e.punkte)} P.</b><small>{dauer(e.min)}</small></span>
                 </a></li>
               {/each}
@@ -295,6 +297,7 @@
   .zeit { margin: 0; color: var(--text-2); font-size: .88rem; line-height: 1.45; }
   .zeit b { color: var(--text); }
   .zeit em { font-style: normal; color: var(--n); }
+  .lw-m { display: inline-flex; margin-left: 8px; vertical-align: middle; }
   .hinten { margin: 0; display: flex; gap: 9px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--n) 9%, transparent); color: var(--text-2); font-size: .86rem; line-height: 1.45; }
   .hinten :global(svg) { flex: none; margin-top: 2px; color: var(--n); }
   .hinten b { color: var(--text); font-weight: 600; }

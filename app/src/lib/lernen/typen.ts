@@ -18,9 +18,11 @@ export type Grafik =
 
 /** Markierung aus dem Skript: wie der Dozent einen Inhalt für die Klausur gekennzeichnet hat.
  *  stern = besonders klausurrelevant (IM: grüner Stern oben rechts), gelb/orange/grau = farbige Folien (IM: Übung, Rechnen, Aktuelles),
- *  exkurs = als Exkurs überschrieben, uebersicht = laut Skript nur Überblick. Die Bedeutung je Kurs steht in Kurs.marken. */
-export type Marke = "stern" | "gelb" | "orange" | "grau" | "exkurs" | "uebersicht";
-export type MarkenInfo = { name: string; kurz: string; text: Md; ton: "gruen" | "gelb" | "orange" | "grau" | "blass" };
+ *  exkurs = als Exkurs überschrieben, uebersicht = laut Skript nur Überblick. Die Bedeutung je Kurs steht in Kurs.marken.
+ *  Besonders wichtig (nicht aus dem Skript, sondern Belege dafür, was drankommt): altklausur = kam in einer echten Klausur dran,
+ *  unterricht = hat der Dozent in der Klausurvorbereitung gefragt, probeklausur = steht in der Probeklausur des Skripts. */
+export type Marke = "stern" | "gelb" | "orange" | "grau" | "exkurs" | "uebersicht" | "altklausur" | "unterricht" | "probeklausur";
+export type MarkenInfo = { name: string; kurz: string; text: Md; ton: "gruen" | "gelb" | "orange" | "grau" | "blass" | "rot" | "blau" | "lila" };
 /** marke/folien trägt marken/anwenden.py beim Bauen ein (nicht von Hand pflegen) */
 export type Baustein = BausteinArt & { marke?: Marke[]; folien?: number[] };
 type BausteinArt =
@@ -51,8 +53,9 @@ export type Regler = { id: string; name: string; von: number; bis: number; schri
 /** stufe: 1 leicht (wiedererkennen), 2 mittel (selbst anwenden), 3 schwer (Klausurniveau, mehrere Schritte) */
 /** material: Angaben zur Aufgabe, die man beim Lösen vor Augen braucht (Saldenliste, Ausgangsbilanz, Journal …) – steht zwischen Fragetext und Eingabe */
 /** hilfe: eigene Hilfestufen für Rechen- und Buchungsaufgaben (erst ein Hinweis, dann der nächste Schritt …) – fehlen sie, leitet die App sie aus Tipp, Merksatz und Erklärung ab (hilfe.ts)
- *  teil: zählt die Lektion zu mehreren Klausurteilen, gehört diese Frage nur zu diesem einen (z. B. die Rechenaufgabe in einer Lektion mit Wissens- und Rechenteil) */
-type Basis = { id: string; erkl?: Md; tipp?: Md; punkte?: number; marke?: Marke[]; stufe?: 1 | 2 | 3; material?: Baustein[]; hilfe?: Md[]; teil?: string };
+ *  teil: zählt die Lektion zu mehreren Klausurteilen, gehört diese Frage nur zu diesem einen (z. B. die Rechenaufgabe in einer Lektion mit Wissens- und Rechenteil)
+ *  gewicht: wie schwer die Frage innerhalb ihrer Lektion wiegt (Standard 1) – z. B. mehr, wenn sie in einer Altklausur dran war */
+type Basis = { id: string; erkl?: Md; tipp?: Md; punkte?: number; marke?: Marke[]; stufe?: 1 | 2 | 3; material?: Baustein[]; hilfe?: Md[]; teil?: string; gewicht?: number };
 /** Zelle einer Tabelle zum Selbstausfüllen:
  *  Text            = vorgegeben
  *  { z: 1200 }     = Zahl eintippen (tol: erlaubte Abweichung, sonst wie bei Rechenaufgaben)

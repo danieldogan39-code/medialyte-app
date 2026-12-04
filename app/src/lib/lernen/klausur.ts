@@ -53,8 +53,9 @@ export function gewichte(k: Kurs): Gewicht[] {
     // Lektionen ohne Zuordnung zählen nicht zur Klausur (z. B. „So ist die Klausur aufgebaut“)
     for (const [teil, gesamt] of Object.entries(l.teil ?? {})) {
       if (!ids.has(teil) || !(gesamt > 0)) continue;
-      const dazu = l.fragen.filter((f) => (f.teil ? f.teil === teil : true));
-      for (const f of dazu) roh.push({ l, f, schluessel: `${k.id}/${l.id}/${f.id}`, teil, w: gesamt / dazu.length });
+      // Das Gewicht der Lektion verteilt sich auf ihre Fragen – gleichmäßig, außer eine Frage wiegt ausdrücklich mehr (z. B. Altklausur)
+      const dazu = l.fragen.filter((f) => (f.teil ? f.teil === teil : true)), summe = dazu.reduce((n, f) => n + (f.gewicht && f.gewicht > 0 ? f.gewicht : 1), 0);
+      for (const f of dazu) roh.push({ l, f, schluessel: `${k.id}/${l.id}/${f.id}`, teil, w: (gesamt * (f.gewicht && f.gewicht > 0 ? f.gewicht : 1)) / summe });
     }
   }
   const summe = new Map<string, number>(); for (const x of roh) summe.set(x.teil, (summe.get(x.teil) ?? 0) + x.w);

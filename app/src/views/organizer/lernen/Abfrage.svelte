@@ -54,7 +54,9 @@
     } else if (art === "marke" && kid && lid) {
       // unsichere und neue Fragen zuerst, sichere zuletzt – 40 je Runde
       const rang = (e: E) => { const s = lernen.stand[e.schluessel]; return !s ? 1 : s.box <= 1 || s.falsch > s.richtig ? 0 : 2 + s.box; };
-      l = mische(alle(lernen.kurse[kid]!).filter((e) => e.frage.marke?.includes(lid as MarkeT))).sort((a, b) => rang(a) - rang(b)).slice(0, 40);
+      // Fragen mit eigenem Gewicht (z. B. die Wissensfragen der Altklausur selbst) vor den kurzen Kontrollfragen dazu
+      const schwer = (e: E) => (e.frage.gewicht && e.frage.gewicht > 1 ? 0 : 1);
+      l = mische(alle(lernen.kurse[kid]!).filter((e) => e.frage.marke?.includes(lid as MarkeT))).sort((a, b) => schwer(a) - schwer(b) || rang(a) - rang(b)).slice(0, 40);
     } else if (art === "fehler") {
       // offene Einträge aus dem Fehlerheft: gestern (letzter Lerntag), die letzten 7 Tage, eine Lektion („l-…“) oder alle – die häufigsten Fehler zuerst.
       // Erzeugte Rechenaufgaben kommen mit neuen Zahlen wieder.
