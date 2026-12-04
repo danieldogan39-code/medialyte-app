@@ -34,9 +34,23 @@
     while (out.length < Math.min(anzahl, pool.length)) { const t = nachKap[i % nachKap.length]; if (t.length) out.push(t.pop()!); i++; if (i > anzahl * 20) break; }
     return out.sort(() => Math.random() - 0.5);
   }
-  function starten(anzahl: number, min: number) {
-    liste = zusammenstellen(anzahl); pos = 0; phase = "laeuft"; beginn = Date.now(); ende = beginn + min * 60_000; rest = min * 60;
-    besuch = sitzung.betreten(kursZiel(kid, "pruefung", "Prüfungssimulation", router.pfad));   // Lernzeit läuft mit, ohne Pausen-Unterbrechung
+  // Kurztest: nur Single-Choice-Fragen aus gewählten Kapiteln, je 0,5 Punkte – wie die Bonus-Tests in der Vorlesung
+  let kurz = $state(false), kapWahl = $state<string[]>([]);
+  const einfach = (f: Frage) => f.typ === "mc" && f.richtig.length === 1;   // genau eine richtige Antwort
+  const kurzPool = (ids: string[]) => kurs ? kurs.kapitel.filter((c) => ids.includes(c.id)).map((c) => c.lektionen.filter((l) => l.art !== "uebung").flatMap((l) => l.fragen.filter(einfach).map((f) => ({ lektion: l, frage: f, schluessel: lernen.key(kid, l.id, f.id), punkte: 0.5 } as E)))) : [];
+  const kurzDa = $derived(kurzPool(kapWahl).reduce((n, t) => n + t.length, 0));
+  function kurzZusammenstellen(anzahl: number) {
+    // aus jedem gewählten Kapitel gleich viele; Unsicheres und Neues zuerst
+    const rang = (e: E) => { const st = e.schluessel ? lernen.stand[e.schluessel] : null; return !st ? 1 : st.box <= 1 || st.falsch > st.richtig ? 0 : 2 + st.box; };
+    const t = kurzPool(kapWahl).map((x) => x.sort(() => Math.random() - 0.5).sort((a, b) => rang(a) - rang(b)).reverse());
+    const out: E[] = []; let i = 0;
+    while (out.length < anzahl && t.some((x) => x.length)) { const x = t[i % t.length]; if (x.length) out.push(x.pop()!); i++; }
+    return out.sort(() => Math.random() - 0.5);
+  }
+  function starten(anzahl: number, min: number, alsKurztest = false) {
+    kurz = alsKurztest;
+    liste = alsKurztest ? kurzZusammenstellen(anzahl) : zusammenstellen(anzahl); pos = 0; phase = "laeuft"; beginn = Date.now(); ende = beginn + min * 60_000; rest = min * 60;
+    besuch = sitzung.betreten(kursZiel(kid, "pruefung", alsKurztest ? "Kurztest" : "Prüfungssimulation", router.pfad));   // Lernzeit läuft mit, ohne Pausen-Unterbrechung
     uhr = setInterval(() => { rest = Math.max(0, Math.round((ende - Date.now()) / 1000)); if (!rest) abschliessen(); }, 1000) as unknown as number;
   }
   let besuch = 0;
@@ -52,6 +66,7 @@
     if (phase !== "laeuft") return;
     clearInterval(uhr); phase = "ende"; dauer = Math.round((Date.now() - beginn) / 1000);
     sitzung.simulationEnde();
+    if (kurz) return;   // ein Kurztest ist keine ganze Simulation: keine Notenschätzung, die geplante Simulation bleibt offen
     await lernen.laufSpeichern({ kurs: kid, punkte: Math.round(summe() * 10) / 10, max: max(), dauer_s: dauer, fehler: liste.filter((e) => (e.erreicht ?? 0) < e.punkte).map((e) => e.lektion.id) });
   }
   const summe = () => liste.reduce((n, e) => n + (e.erreicht ?? 0), 0);
@@ -71,11 +86,23 @@
         <button class="btn" disabled={!kurs} onclick={() => starten(20, 35)}><b>Kurz</b><small>20 Aufgaben · 35 Min.</small></button>
         <button class="btn btn--primary org-primary" disabled={!kurs} onclick={() => starten(40, 90)}><b>Voll</b><small>40 Aufgaben · 90 Min.</small></button>
       </div>
+      {#if kurs}
+        <div class="kurz">
+          <b>Kurztest: 10 Single-Choice-Fragen in 15 Minuten</b>
+          <span class="muted">Wie ein Bonus-Test in der Vorlesung: je richtige Antwort 0,5 Punkte. Wähle die Kapitel, um die es geht.</span>
+          <div class="chips">
+            {#each kurs.kapitel as c (c.id)}{#if c.lektionen.some((l) => l.art !== "uebung" && l.fragen.some(einfach))}
+              <button class:on={kapWahl.includes(c.id)} aria-pressed={kapWahl.includes(c.id)} onclick={() => (kapWahl = kapWahl.includes(c.id) ? kapWahl.filter((x) => x !== c.id) : [...kapWahl, c.id])}>{c.titel}</button>
+            {/if}{/each}
+          </div>
+          <button class="btn btn--primary org-primary" disabled={kurzDa < 10} onclick={() => starten(10, 15, true)}><Icon name="play" size={14} fill />{kapWahl.length ? (kurzDa < 10 ? "Zu wenige Fragen in dieser Auswahl" : "Kurztest starten") : "Erst Kapitel wählen"}</button>
+        </div>
+      {/if}
       {#if kurs}<details class="format" open={typeof innerWidth === "number" && innerWidth > 700}><summary>So läuft die echte Klausur</summary><div class="md">{@html md(kurs.format)}</div></details>{/if}
     </section>
   {:else if phase === "laeuft" && liste[pos]}
     <div class="leiste">
-      <span class="num zahl">Aufgabe {pos + 1} von {liste.length} · {liste[pos].punkte} P.</span>
+      <span class="num zahl">Aufgabe {pos + 1} von {liste.length} · {liste[pos].punkte.toLocaleString("de-DE")} P.</span>
       <span class="uhr num" class:knapp={rest < 300}><Icon name="clock" size={15} />{mmss(rest)}</span>
       <button class="btn btn--s" onclick={abschliessen}>Abgeben</button>
     </div>
@@ -85,15 +112,21 @@
     {@const q = summe() / max()}
     <section class="erg card">
       <span class="gross num">{Math.round(q * 100)} %</span>
+      {#if kurz}
+        <b>{liste.filter((e) => (e.erreicht ?? 0) >= e.punkte).length} von {liste.length} richtig · {summe().toLocaleString("de-DE")} von {max().toLocaleString("de-DE")} Punkten · {mmss(dauer)} Min.</b>
+        <p class="muted">{liste.some((e) => e.erreicht == null) ? "Nicht alle Fragen beantwortet: Im echten Test lieber raten als leer lassen – falsche Antworten kosten nichts. " : ""}Arbeite die Fehler unten nach und mach den Kurztest danach noch einmal – es kommen andere Fragen.</p>
+        <button class="btn" onclick={() => { phase = "start"; }}><Icon name="refresh" size={15} />Noch ein Kurztest</button>
+      {:else}
       <b>{Math.round(summe() * 10) / 10} von {max()} Punkten · Note ≈ {note(q)} · {mmss(dauer)} Min.</b>
       <p class="muted">{q >= 0.5 ? "Bestanden – jetzt die Fehler unten nacharbeiten." : "Noch nicht bestanden. Arbeite die Lektionen mit Fehlern nach und wiederhole die Simulation in ein paar Tagen."} Die Note ist nur eine Schätzung nach der üblichen Skala (50 % = 4,0).</p>
+      {/if}
     </section>
     <h2>Auswertung</h2>
     <ol class="liste">
       {#each liste as e, i}
         {@const ok = (e.erreicht ?? 0) >= e.punkte}
         <li class:ok class:offen={e.erreicht == null}>
-          <div class="z"><span class="nr num">{i + 1}</span><span class="md fr">{@html md(e.frage.frage)}</span><span class="p num">{Math.round((e.erreicht ?? 0) * 10) / 10}/{e.punkte}</span></div>
+          <div class="z"><span class="nr num">{i + 1}</span><span class="md fr">{@html md(e.frage.frage)}</span><span class="p num">{(Math.round((e.erreicht ?? 0) * 10) / 10).toLocaleString("de-DE")}/{e.punkte.toLocaleString("de-DE")}</span></div>
           {#if !ok}
             <div class="loes"><span class="muted">Lösung:</span> <span class="md">{@html e.frage.typ === "frei" || e.frage.typ === "karte" ? md(loesungText(e.frage)) : mdZeile(loesungText(e.frage))}</span></div>
             {#if e.frage.erkl}<div class="md erkl">{@html md(e.frage.erkl)}</div>{/if}
@@ -121,6 +154,12 @@
   .format summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--steel); border-bottom: 2px solid var(--steel); transform: rotate(45deg); margin: 0 4px 4px 0; transition: transform .25s ease; }
   .format[open] summary::after { transform: rotate(225deg); margin-bottom: -4px; }
   .format[open] summary { margin-bottom: 8px; }
+  .kurz { display: grid; justify-items: center; gap: 8px; width: 100%; max-width: 560px; padding: 14px; border-radius: 16px; border: 1px dashed var(--line-2); margin-bottom: 6px; }
+  .kurz > b { color: var(--text); }
+  .kurz > span { font-size: .88rem; }
+  .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 2px 0; }
+  .chips button { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: none; color: var(--text-2); font: inherit; font-size: .84rem; cursor: pointer; }
+  .chips button.on { border-color: var(--f); background: color-mix(in srgb, var(--f) 20%, transparent); color: var(--text); }
   .wahl { display: flex; gap: 10px; margin: 6px 0 8px; flex-wrap: wrap; justify-content: center; }
   @media (max-width: 700px) { .wahl { width: 100%; } .wahl .btn { flex: 1; padding: 0 10px; } .start { padding: 24px 16px; } }
   .wahl .btn { flex-direction: column; gap: 0; min-height: 58px; padding: 0 26px; border-radius: 16px; }

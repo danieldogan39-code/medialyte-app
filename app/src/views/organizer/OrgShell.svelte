@@ -55,6 +55,8 @@
     const k = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement)?.closest?.("input, textarea, select, [contenteditable], dialog")) return;
       if (e.key === "n") { e.preventDefault(); blatt.auf({ art: "schnell" }); }
+      // in einer Lektion, Abfrage oder Hausarbeit gehören die Zifferntasten den Antworten
+      if ((seite === "lernen" || seite === "arbeiten") && router.teile[2]) return;
       const n = Number(e.key); if (n >= 1 && n <= ORG_BEREICHE.length) router.geh(ORG_BEREICHE[n - 1].pfad);
     };
     addEventListener("keydown", k); return () => removeEventListener("keydown", k);

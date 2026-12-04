@@ -181,11 +181,13 @@ class Sitzung {
   }
   /** Die Lernseite wurde verlassen: Nach kurzer Zeit hält die Sitzung an. besuch = Rückgabe von betreten (eine neuere Seite gewinnt) */
   verlassen(besuch: number) { const l = this.lauf; if (besuch === this.#besuch && l && IM_APP.includes(l.ziel.art) && !l.draussen) { l.draussen = Date.now(); this.#merken(); } }
-  /** Prüfungssimulation vorbei: Abschnitt speichern, danach große Pause */
+  /** Prüfungssimulation vorbei: Abschnitt speichern; für die Auswertung beginnt eine frische Fokusrunde (keine Pause über dem Ergebnis) */
   simulationEnde() {
     const l = this.lauf; if (!l || !l.ziel.ohnePause) return;
-    const n = Date.now(); this.#abschnittZu(n); l.ziel = { ...l.ziel, art: "abfrage", ohnePause: false };
-    this.#inPause(n, true, false); this.#geaendert();
+    const n = Date.now(), d = this.einst.fokus * MIN; this.#abschnittZu(n);
+    l.ziel = { ...l.ziel, art: "abfrage", ohnePause: false };
+    l.phase = "fokus"; l.dauer = d; l.bis = n + d; l.rest = d; l.halt = null; l.abStart = n; l.abSeit = n; l.aktion = n;
+    this.#geaendert();
   }
 
   #wechseln(ziel: Ziel, n: number) {
