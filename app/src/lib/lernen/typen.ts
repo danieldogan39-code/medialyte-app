@@ -120,6 +120,9 @@ export type Kurs = {
   farbe: string;
   klausur: string;       // ISO-Datum der Klausur (Fallback, wenn kein Klausurtermin verknüpft ist)
   format: Md;            // Aufbau der Klausur
+  /** Die Klausur hat keine Ankreuzaufgaben (Multiple Choice ausgeschlossen): Die Prüfungssimulation nimmt dann nur Aufgaben zum Schreiben und Rechnen,
+   *  der Kurztest entfällt. (Dass Ankreuzfragen weniger Klausurpunkte tragen, regeln die Kursdaten über Frage.gewicht.) */
+  ohneAnkreuzen?: boolean;
   quelle: string;        // Grundlage der Inhalte
   stand: string;         // Zeitpunkt der Fassung (neue Fassung → App lädt neu)
   /** Vokabular des Kurses: Begriff, Erklärung, Lektion (fehlt es, nimmt die App die Begriffslisten der Lektionen) */

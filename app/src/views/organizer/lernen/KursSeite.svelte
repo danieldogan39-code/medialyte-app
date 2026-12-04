@@ -52,7 +52,7 @@
     {#if st}<p class="muted">{st.gelesen} von {st.lektionen} Lektionen gelesen · {st.sicher} von {st.fragen} Fragen sicher · {st.neu} noch nie beantwortet</p>{/if}
     <div class="kh__a">
       <a class="btn btn--primary org-primary" href={`#/o/lernen/abfrage/kurs/${id}`}><Icon name="check" size={15} />Abfragen</a>
-      <a class="btn" href={`#/o/lernen/pruefung/${id}`} title="Ganze Simulation oder Kurztest mit 10 Single-Choice-Fragen"><Icon name="target" size={15} />Simulation · Kurztest</a>
+      <a class="btn" href={`#/o/lernen/pruefung/${id}`} title={kurs?.ohneAnkreuzen ? "Prüfungssimulation mit Aufgaben zum Schreiben und Rechnen" : "Ganze Simulation oder Kurztest mit 10 Single-Choice-Fragen"}><Icon name="target" size={15} />{kurs?.ohneAnkreuzen ? "Simulation" : "Simulation · Kurztest"}</a>
       {#if kurs}<button class="btn btn--quiet" onclick={() => (format = !format)}><Icon name="note" size={15} />Klausuraufbau</button>{/if}
       {#if kurs?.skripte?.length}
         <details class="unterlagen"><summary class="btn btn--quiet"><Icon name="external" size={15} />Unterlagen ({kurs.skripte.length})</summary>

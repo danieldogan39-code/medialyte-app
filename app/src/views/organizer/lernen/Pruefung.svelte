@@ -21,11 +21,15 @@
   let liste = $state<E[]>([]), pos = $state(0), ende = $state(0), rest = $state(0), dauer = $state(0);
   let beginn = 0, uhr: number | undefined;
 
+  // Klausur ohne Ankreuzaufgaben: nur Aufgaben zum Schreiben und Rechnen – keine Auswahl-, Wahr/Falsch-, Zuordnungs- und Reihenfolgefragen …
+  const ohneAnkreuzen = $derived(!!kurs?.ohneAnkreuzen);
+  // … und keine Tabellen, in die man nur Begriffe aus einem Vorrat einsetzt (Rechentabellen bleiben)
+  const ankreuzen = (f: Frage) => f.typ === "mc" || f.typ === "wahr" || f.typ === "zuordnen" || f.typ === "reihe" || (f.typ === "tabelle" && !f.zeilen.some((z) => z.some((c) => typeof c === "object" && "z" in c)));
   function zusammenstellen(anzahl: number) {
     const k = kurs!; const pool: E[] = [];
     for (const c of k.kapitel) for (const l of c.lektionen) {
       if (l.art === "uebung") continue;   // die großen Original-Übungen sprengen die Zeit einer Simulation
-      for (const f of l.fragen) pool.push({ lektion: l, frage: f, schluessel: lernen.key(kid, l.id, f.id), punkte: punkteVon(f) });
+      for (const f of l.fragen) if (!(ohneAnkreuzen && ankreuzen(f))) pool.push({ lektion: l, frage: f, schluessel: lernen.key(kid, l.id, f.id), punkte: punkteVon(f) });
       for (const g of l.generatoren ?? []) { const seed = Math.floor(Math.random() * 2 ** 31), f = { ...erzeuge(g, seed), id: `${g.id}-${seed}` }; pool.push({ lektion: l, frage: f, schluessel: null, punkte: punkteVon(f) }); }
     }
     // je Kapitel anteilig ziehen, damit der ganze Stoff vorkommt
@@ -82,11 +86,17 @@
       <span class="ic"><Icon name="target" size={26} /></span>
       <h1>Prüfungssimulation</h1>
       <p class="muted">Fragen aus allen Kapiteln, gemischt wie in der Klausur. Kein Tipp, keine Lösung zwischendurch – die Auswertung kommt am Ende, mit Notenschätzung und allen Lösungen.</p>
+      {#if ohneAnkreuzen}<p class="muted"><b>Ohne Ankreuzaufgaben:</b> In dieser Klausur gibt es kein Multiple Choice. Die Simulation stellt deshalb nur Aufgaben zum Schreiben und Rechnen – Textantworten bewertest du am Ende selbst an der Musterlösung.</p>{/if}
       <div class="wahl">
-        <button class="btn" disabled={!kurs} onclick={() => starten(20, 35)}><b>Kurz</b><small>20 Aufgaben · 35 Min.</small></button>
-        <button class="btn btn--primary org-primary" disabled={!kurs} onclick={() => starten(40, 90)}><b>Voll</b><small>40 Aufgaben · 90 Min.</small></button>
+        {#if ohneAnkreuzen}
+          <button class="btn" disabled={!kurs} onclick={() => starten(8, 35)}><b>Kurz</b><small>8 Aufgaben · 35 Min.</small></button>
+          <button class="btn btn--primary org-primary" disabled={!kurs} onclick={() => starten(20, 90)}><b>Voll</b><small>20 Aufgaben · 90 Min.</small></button>
+        {:else}
+          <button class="btn" disabled={!kurs} onclick={() => starten(20, 35)}><b>Kurz</b><small>20 Aufgaben · 35 Min.</small></button>
+          <button class="btn btn--primary org-primary" disabled={!kurs} onclick={() => starten(40, 90)}><b>Voll</b><small>40 Aufgaben · 90 Min.</small></button>
+        {/if}
       </div>
-      {#if kurs}
+      {#if kurs && !ohneAnkreuzen}
         <div class="kurz">
           <b>Kurztest: 10 Single-Choice-Fragen in 15 Minuten</b>
           <span class="muted">Wie ein Bonus-Test in der Vorlesung: je richtige Antwort 0,5 Punkte. Wähle die Kapitel, um die es geht.</span>
