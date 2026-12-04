@@ -88,8 +88,14 @@ export function planen(opt: {
   // Vorgänger im Kurs je Lerncheck (Prüfungssimulationen zählen nicht mit)
   const kursVon = (a: Aufgabe) => (a.lektion && !a.lektion.endsWith("/pruefung") ? a.lektion.split("/")[0] : null);
   const vorgaenger = new Map<string, Aufgabe[]>(), wirdGeplant = new Set(zuPlanen.map((a) => a.id)), endeNeu = new Map<string, number>();
-  { const davor = new Map<string, Aufgabe[]>();
-    for (const a of aufgaben.filter((x) => !x.erledigt && kursVon(x)).sort(reihe)) { const k = kursVon(a)!, v = davor.get(k) ?? []; if (v.length && istLerncheck(a)) vorgaenger.set(a.id, [...v]); v.push(a); davor.set(k, v); } }
+  // Lektionen eines Kurses bauen aufeinander auf: jede frühestens nach der Lektion davor (sonst stünde im Kalender
+  // Lektion 7 vor Lektion 5, nur weil sie gerade in eine Lücke passt)
+  const direkt = new Map<string, Aufgabe>();
+  { const davor = new Map<string, Aufgabe[]>(), letzte = new Map<string, Aufgabe>();
+    for (const a of aufgaben.filter((x) => !x.erledigt && kursVon(x)).sort(reihe)) {
+      const k = kursVon(a)!, v = davor.get(k) ?? []; if (v.length && istLerncheck(a)) vorgaenger.set(a.id, [...v]); v.push(a); davor.set(k, v);
+      if (!istLerncheck(a)) { const l = letzte.get(k); if (l) direkt.set(a.id, l); letzte.set(k, a); }
+    } }
 
   const ws = minuten(einst.tag_start), we = minuten(einst.tag_ende);
   const mitBloecken = routine.some((r) => r.art === "block");
@@ -115,7 +121,7 @@ export function planen(opt: {
   const tagIdx = (t: number) => Math.round((tagBeginn(t).getTime() - tagBeginn(start).getTime()) / TAG);
   /** Suche in einem Tagesbereich [von, bis] (Indizes ab heute): Fokusblöcke oder (extra) die ganze freie Arbeitszeit */
   const suche = (a: Aufgabe, von: number, bis: number, extra: boolean, ueberlast = false, nichtVor = 0): number | null => {
-    const dauer = a.dauer_min * MIN, soll = opt.niveauVon?.(a) ?? (a.prio === 1 ? 1 : a.prio === 3 ? 3 : 2);
+    const dauer = a.dauer_min * MIN, soll = opt.niveauVon?.(a) ?? (a.prio === 1 ? 1 : a.prio === 3 ? 3 : 2), kette = direkt.has(a.id) || [...direkt.values()].includes(a);
     for (let i = Math.max(0, von); i <= Math.min(tage, bis); i++) {
       const tag = plusTage(tagBeginn(start), i), w = wochentag(tag);
       if (!einst.wochenende && w >= 6) continue;
@@ -123,7 +129,9 @@ export function planen(opt: {
       // freie Tage der Routine (keine Fokusblöcke) bleiben frei; „kleine“ Tage mit ein, zwei Blöcken (z. B. Sonntag) bekommen keine Zusatzzeit
       if (extra && !ueberlast && mitBloecken && fensterVon(tag).length < 3) continue;
       const fenster = extra ? [{ von: beiMinute(tag, ws).getTime(), bis: beiMinute(tag, we).getTime(), niveau: 2 }]
-        : fensterVon(tag).sort((x, y) => Math.abs(x.niveau - soll) - Math.abs(y.niveau - soll) || x.von - y.von);
+        // Lektionen eines Kurses folgen aufeinander: früheste freie Zeit zuerst (sonst blockiert ein Abendblock den ganzen Tag für die nächste Lektion);
+        // alles andere bevorzugt den Block mit dem passenden Niveau
+        : fensterVon(tag).sort((x, y) => (kette ? 0 : Math.abs(x.niveau - soll) - Math.abs(y.niveau - soll)) || x.von - y.von);
       for (const f of fenster) { const c = luecke(f, dauer, nichtVor); if (c != null) return c; }
     }
     return null;
@@ -146,11 +154,13 @@ export function planen(opt: {
       return g;
     };
     // Lerncheck: nicht vor dem Ende der Lektionen davor; ist danach bis zur Klausur nichts mehr frei, dann so spät wie möglich davor
-    const vEnde = Math.max(0, ...(vorgaenger.get(a.id) ?? []).map((v) => endeNeu.get(v.id) ?? (!wirdGeplant.has(v.id) && v.geplant ? Date.parse(v.geplant) + v.dauer_min * MIN : 0)));
+    const endeVon = (v: Aufgabe) => endeNeu.get(v.id) ?? (!wirdGeplant.has(v.id) && v.geplant ? Date.parse(v.geplant) + v.dauer_min * MIN : 0);
+    const vEnde = Math.max(0, ...(vorgaenger.get(a.id) ?? []).map(endeVon), direkt.has(a.id) ? endeVon(direkt.get(a.id)!) : 0);
     let gefunden = vEnde > start ? platz(vEnde) : null;
     if (gefunden == null && !(vEnde > start)) gefunden = platz(0);
     // kein Platz: die alte Zeit ist für andere freigegeben worden, also nicht behalten (sonst überschneidet sie sich)
-    if (gefunden == null) { ohnePlatz.add(a.id); if (a.geplant) neu.set(a.id, null); continue; }
+    // (die Kette des Kurses läuft trotzdem weiter: Was danach kommt, darf nicht vor die Lektionen davor rutschen)
+    if (gefunden == null) { ohnePlatz.add(a.id); if (a.geplant) neu.set(a.id, null); if (vEnde > 0) endeNeu.set(a.id, vEnde); continue; }
     busy.push([gefunden, gefunden + dauer, 0]); addLast(gefunden, a.dauer_min); endeNeu.set(a.id, gefunden + dauer);
     // Lernaufgaben: deren Frist ist nur ein Richtwert – zu spät ist nur, was nach der Klausur läge
     if (harte != null ? gefunden + dauer > harte : a.frist && gefunden > keyZuDatum(a.frist).getTime() + TAG - 1) zuSpaet.add(a.id);

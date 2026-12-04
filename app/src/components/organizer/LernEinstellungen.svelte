@@ -30,6 +30,7 @@
     <label class="field"><span>Erinnerung, wenn noch nicht gelernt</span><input class="input" type="time" value={e.erinnerung} onchange={(ev) => setze({ erinnerung: (ev.currentTarget as HTMLInputElement).value })}></label>
   </div>
   <div class="schalter"><span>Im Lernbereich automatisch mitstoppen<small>Lektion oder Abfrage öffnen startet den Timer. Passiert 5 Minuten nichts, hält er an.</small></span><Schalter an={e.auto} label="Automatisch mitstoppen" onchange={(v) => setze({ auto: v })} /></div>
+  <div class="schalter"><span>Lernplan folgt dem Lernstand<small>Die Lerneinheiten im Kalender setzen immer dort an, wo du im Kurs stehst: Gelesenes wird abgehakt, Liegengebliebenes rückt nach, die Reihenfolge bleibt die des Kurses.</small></span><Schalter an={e.planAuto} label="Lernplan folgt dem Lernstand" onchange={(v) => setze({ planAuto: v })} /></div>
   <div class="schalter"><span>Nach der Pause von selbst weiterlaufen<small>Aus: Die nächste Runde startet erst, wenn du „Weiter“ tippst – so zählt keine Zeit, in der du noch weg bist.</small></span><Schalter an={e.weiter} label="Von selbst weiter" onchange={(v) => setze({ weiter: v })} /></div>
   <div class="schalter"><span>Ton bei Pause und Weiter</span><span class="rechts"><button class="btn btn--s btn--quiet" onclick={() => { tonBereit(); ton("pause"); }}>Anhören</button><Schalter an={e.ton} label="Ton" onchange={(v) => setze({ ton: v })} /></span></div>
   {#if darf === "offen"}

@@ -25,6 +25,7 @@
   import { org } from "../../lib/organizer/org.svelte";
   import { lernen } from "../../lib/lernen/lernen.svelte";
   import { sitzung } from "../../lib/organizer/sitzung.svelte";
+  import { KURSE } from "../../lib/lernen/typen";
   import { blatt } from "../../lib/organizer/blatt.svelte";
   import { ORG_BEREICHE, ORG_FARBE, orgBereich } from "../../lib/organizer/bereiche";
   import { appUpdate } from "../../lib/appupdate.svelte";
@@ -35,6 +36,16 @@
   $effect(() => { org.laden(); return org.live(); });
   $effect(() => { setTimeout(() => { lernen.laden(); lernen.alleLaden(); }, 1500); });
   $effect(() => { setTimeout(() => sitzung.laden(), 900); });
+  // Lernplan folgt dem Lernstand: sobald beides geladen ist und auseinanderläuft, die Lerneinheiten neu ordnen (abschaltbar)
+  $effect(() => {
+    if (!org.geladen || !lernen.geladen || org.plant || lernen.planGleichtAn || !sitzung.einst.planAuto) return;
+    if (!KURSE.every((k) => lernen.kurse[k.id] || lernen.fehlt.includes(k.id)) || !lernen.planVersatz.length) return;
+    const t = setTimeout(async () => {
+      const r = await lernen.planAngleichen(true);
+      if (r?.geaendert) daten.melden(`Lernplan an deinen Lernstand angepasst (${r.geaendert} ${r.geaendert === 1 ? "Änderung" : "Änderungen"})`, { label: "Rückgängig", fn: () => lernen.planZurueck() });
+    }, 2500);
+    return () => clearTimeout(t);
+  });
   $effect(() => { setTimeout(() => { appUpdate.pruefen(); appUpdate.beobachten(); }, 4000); });
   $effect(() => { if (router.pfad === "/o" || router.pfad === "/o/") router.geh("/o/heute"); });
 

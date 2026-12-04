@@ -108,6 +108,18 @@
   </section>
 </div>
 
+{#if lernen.planVersatz.length && !lernen.planGleichtAn}
+  <div class="planen card">
+    <span><b>Dein Kalender passt nicht mehr zu deinem Lernstand</b><small>{lernen.planVersatz.map((v) => `${v.titel}: ${v.grund}`).join(" · ")}. Beim Angleichen bleiben die Lerneinheiten in Kursreihenfolge und rücken in die nächsten freien Lernzeiten.</small></span>
+    <button class="btn btn--primary org-primary" disabled={org.plant} onclick={async () => { const r = await lernen.planAngleichen(); daten.melden(r?.geaendert ? `Lernplan angepasst (${r.geaendert} ${r.geaendert === 1 ? "Änderung" : "Änderungen"})` : "Mehr lässt sich gerade nicht angleichen", r?.geaendert ? { label: "Rückgängig", fn: () => lernen.planZurueck() } : undefined); }}><Icon name="refresh" size={15} />Angleichen</button>
+  </div>
+{:else if lernen.planRuecknehmbar}
+  <div class="planen card leise">
+    <span><b>Lernplan wurde an deinen Lernstand angepasst</b><small>Die Lerneinheiten im Kalender setzen jetzt dort an, wo du in den Kursen stehst.</small></span>
+    <button class="btn" onclick={() => lernen.planZurueck()}>Rückgängig</button>
+  </div>
+{/if}
+
 {#if ungeplant || veraltet}
   <div class="planen card">
     {#if ungeplant && hatPlan}

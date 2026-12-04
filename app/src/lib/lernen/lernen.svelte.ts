@@ -33,6 +33,7 @@ async function ausSpeicher(id: KursId): Promise<{ kurs: Kurs; text: string } | n
 // Tabellen zum Selbstausfüllen zählen nicht mit: Sie sind zusätzliches Praxis-Training und würden den ohnehin vollen Lernplan weiter aufblähen.
 export const lektionsDauer = (l: Lektion) => Math.max(15, Math.ceil((l.dauer_min + l.fragen.filter((f) => f.typ !== "tabelle").length * 0.6) / 5) * 5);
 export type Lauf = { id: string; kurs: KursId; punkte: number; max: number; dauer_s: number; fehler: string[]; erstellt: string };
+type PlanSicher = { id: string; geplant: string | null; frist: string | null; position: number; fixiert: boolean; erledigt: string | null };
 export type Eintrag = { kurs: Kurs; lektion: Lektion; frage: Frage; schluessel: string };
 
 class Lernen {
@@ -182,6 +183,105 @@ class Lernen {
     if (nachtrag) await org.planen(undefined, true);   // der bestehende Plan hat sich geändert: alles neu verteilen, damit die Reihenfolge stimmt
     else if (neu.size) await org.planen(neu, true);
     return { neu: neu.size, angepasst };
+  }
+
+  // ---------- Lernplan ↔ Lernstand: Der Kalender soll immer dort ansetzen, wo du im Kurs wirklich stehst.
+  //  · gelesene Lektion → ihre Aufgabe ist erledigt; abgehakte Lektions-Aufgabe → Lektion gilt als gelesen
+  //  · die offenen Lektionen bleiben in Kursreihenfolge; Liegengebliebenes rückt nach vorn
+  #offenerPlan(id: KursId) {
+    const k = this.kurse[id]; if (!k) return null;
+    const ord = new Map<string, number>(k.kapitel.flatMap((c) => c.lektionen).map((l, i) => [`${id}/${l.id}`, i]));
+    const meine = org.aufgaben.filter((a) => a.lektion && ord.has(a.lektion));
+    const offen = meine.filter((a) => !a.erledigt).sort((a, b) => ord.get(a.lektion!)! - ord.get(b.lektion!)!);
+    return { k, ord, meine, offen };
+  }
+  /** Abweichungen eines Kurses zwischen Kalender und Lernstand */
+  #versatz(id: KursId) {
+    const x = this.#offenerPlan(id); if (!x) return null;
+    const j = org.jetzt, lid = (a: { lektion?: string | null }) => a.lektion!.slice(id.length + 1), liegt = (a: { geplant: string | null; dauer_min: number }) => !!a.geplant && Date.parse(a.geplant) + a.dauer_min * 60_000 < j;
+    const gelesenOffen = x.offen.filter((a) => this.gelesen(id, lid(a))).length;
+    const abgehakt = x.meine.filter((a) => a.erledigt && !this.gelesen(id, lid(a))).length;
+    const liegen = x.offen.filter(liegt).length;
+    // Reihenfolge: geplante Zeiten der offenen Lektionen müssen in Kursreihenfolge aufsteigen
+    // (Lernchecks dürfen ohne Termin sein; von Hand festgelegte künftige Zeiten bleiben, wie sie sind)
+    let letzte = -Infinity, verdreht = false;
+    for (const a of x.offen) {
+      if (a.lektion!.includes("/lerncheck") || this.gelesen(id, lid(a)) || (a.fixiert && !liegt(a)) || !a.geplant) continue;
+      const t = Date.parse(a.geplant); if (t < letzte) { verdreht = true; break; } letzte = t;
+    }
+    return { ...x, lid, liegt, gelesenOffen, abgehakt, liegen, verdreht };
+  }
+  /** Wo Plan und Lernstand auseinanderlaufen (leer = alles stimmt) */
+  get planVersatz(): { kurs: KursId; titel: string; grund: string }[] {
+    const out: { kurs: KursId; titel: string; grund: string }[] = [];
+    for (const kopf of KURSE) {
+      const v = this.#versatz(kopf.id); if (!v) continue;
+      const grund = v.gelesenOffen ? `${v.gelesenOffen} gelesene ${v.gelesenOffen === 1 ? "Lektion steht" : "Lektionen stehen"} noch im Plan` : v.liegen ? `${v.liegen} ${v.liegen === 1 ? "Lerneinheit ist" : "Lerneinheiten sind"} liegengeblieben`
+        : v.verdreht ? "die Reihenfolge im Kalender passt nicht zum Kurs" : v.abgehakt ? `${v.abgehakt} abgehakte ${v.abgehakt === 1 ? "Lektion zählt" : "Lektionen zählen"} noch nicht als gelesen` : "";
+      if (grund) out.push({ kurs: kopf.id, titel: kopf.titel, grund });
+    }
+    return out;
+  }
+  /** Merkmal des Zustands, für den zuletzt angeglichen wurde (damit es nicht in Schleife läuft, wenn der Planer nichts mehr verbessern kann) */
+  #planMerkmal() {
+    return tagKey(org.jetzt) + "|" + KURSE.map((kopf) => { const v = this.#versatz(kopf.id); return v ? [v.offen.length, v.gelesenOffen, v.liegen, v.abgehakt, v.verdreht ? 1 : 0].join(":") : "-"; }).join("|");
+  }
+  planGleichtAn = $state(false);
+  #planSicherung: PlanSicher[] = [];
+  planRuecknehmbar = $state(false);
+  /** Plan an den Lernstand angleichen. auto = nur, wenn sich seit dem letzten Mal etwas geändert hat */
+  async planAngleichen(auto = false): Promise<{ geaendert: number } | null> {
+    if (this.planGleichtAn || org.plant || !auth.session) return null;
+    if (auto && lies("lern:plan-merkmal", "") === this.#planMerkmal()) return null;
+    this.planGleichtAn = true;
+    try {
+      const sicherung = new Map<string, PlanSicher>(), ids = new Set<string>(), jetzt = new Date().toISOString();
+      const merken = (a: (typeof org.aufgaben)[number]) => { if (!sicherung.has(a.id)) sicherung.set(a.id, { id: a.id, geplant: a.geplant, frist: a.frist, position: a.position, fixiert: a.fixiert, erledigt: a.erledigt }); };
+      const aend = new Map<string, Record<string, unknown>>(), neuGelesen: Stand[] = [];
+      for (const kopf of KURSE) {
+        const x = this.#versatz(kopf.id); if (!x) continue;
+        const lid = x.lid;
+        // abgehakt im Kalender → gelesen
+        for (const a of x.meine) if (a.erledigt && !this.gelesen(kopf.id, lid(a))) neuGelesen.push({ schluessel: `gelesen:${kopf.id}/${lid(a)}`, box: 0, faellig: null, richtig: 0, falsch: 0, zuletzt: a.erledigt });
+        // gelesen → Aufgabe erledigt
+        const rest = [];
+        for (const a of x.offen) { if (this.gelesen(kopf.id, lid(a))) { merken(a); aend.set(a.id, { erledigt: jetzt }); } else rest.push(a); }
+        // Nur wenn etwas nicht stimmt, die Lerneinheiten neu ordnen – ein passender Plan bleibt, wie er ist.
+        // Von selbst werden von Hand festgelegte künftige Zeiten nicht angefasst; auf Knopfdruck alles.
+        if (auto && !x.liegen && !x.verdreht && !x.gelesenOffen) continue;
+        // offene Lektionen in Kursreihenfolge: Fristen von heute bis 3 Tage vor der Klausur staffeln
+        const heute = tagBeginn(org.jetzt), ende = plusTage(tagBeginn(new Date(this.klausur(kopf))), -3), spanne = Math.max(1, Math.round((ende.getTime() - heute.getTime()) / 86_400_000));
+        rest.forEach((a, i) => {
+          if (auto && a.fixiert && !x.liegt(a)) return;
+          const frist = tagKey(plusTage(heute, Math.max(0, Math.ceil(((i + 1) / rest.length) * spanne) - 1)));
+          merken(a); ids.add(a.id);
+          if (a.frist !== frist || a.position !== i) aend.set(a.id, { frist, position: i });
+        });
+      }
+      if (neuGelesen.length) { this.stand = { ...this.stand, ...Object.fromEntries(neuGelesen.map((z) => [z.schluessel, z])) }; merk("lern:stand", this.stand); await this.#speichern(neuGelesen); }
+      if (aend.size) {
+        org.aufgaben = org.aufgaben.map((a) => (aend.has(a.id) ? { ...a, ...(aend.get(a.id) as object) } : a));
+        const alle = [...aend.entries()];
+        for (let i = 0; i < alle.length; i += 20) await Promise.all(alle.slice(i, i + 20).map(([id, z]) => sb.from("org_aufgaben").update(z).eq("id", id).then((r) => r, (e) => ({ error: e }))));
+        merk("org:aufgaben", org.aufgaben);
+      }
+      const vorher = new Map(org.aufgaben.map((a) => [a.id, a.geplant]));
+      if (ids.size) await org.planen(ids, true, true);
+      const verschoben = org.aufgaben.filter((a) => ids.has(a.id) && vorher.get(a.id) !== a.geplant).length, geaendert = verschoben + [...aend.values()].filter((z) => "erledigt" in z).length + neuGelesen.length;
+      this.#planSicherung = geaendert ? [...sicherung.values()] : []; this.planRuecknehmbar = geaendert > 0;
+      merk("lern:plan-merkmal", this.#planMerkmal());
+      return { geaendert };
+    } finally { this.planGleichtAn = false; }
+  }
+  /** Das letzte Angleichen zurücknehmen (Zeiten, Fristen und Haken der Lerneinheiten wie davor) */
+  async planZurueck() {
+    const s = this.#planSicherung; if (!s.length || org.plant) return;
+    this.#planSicherung = []; this.planRuecknehmbar = false;
+    const m = new Map(s.map((z) => [z.id, z]));
+    org.aufgaben = org.aufgaben.map((a) => { const z = m.get(a.id); return z ? { ...a, geplant: z.geplant, frist: z.frist, position: z.position, fixiert: z.fixiert, erledigt: z.erledigt } : a; });
+    for (let i = 0; i < s.length; i += 20) await Promise.all(s.slice(i, i + 20).map((z) => sb.from("org_aufgaben").update({ geplant: z.geplant, frist: z.frist, position: z.position, fixiert: z.fixiert, erledigt: z.erledigt }).eq("id", z.id).then((r) => r, (e) => ({ error: e }))));
+    merk("org:aufgaben", org.aufgaben); merk("lern:plan-merkmal", this.#planMerkmal());
+    daten.melden("Lernplan wie vorher");
   }
 
   /** Original-Skript öffnen, auf Wunsch an einer Folie */

@@ -15,8 +15,8 @@ export type Art = "frei" | "aufgabe" | "lesen" | "abfrage" | "pruefung" | "arbei
 /** Woran gelernt wird. pfad = Seite, auf der es weitergeht; ohnePause = nicht unterbrechen (Prüfungssimulation) */
 export type Ziel = { art: Art; titel: string; fach_id?: string | null; kurs?: string | null; lektion?: string | null; aufgabe_id?: string | null; pfad?: string; ohnePause?: boolean };
 export type Zeit = { id: string; start: string; ende: string; sek: number; art: Art; titel: string; fach_id: string | null; kurs: string | null; lektion: string | null; fragen: number; richtig: number };
-export type LernEinst = { fokus: number; pause: number; lang: number; runden: number; ziel: number; auto: boolean; ton: boolean; weiter: boolean; erinnerung: string };
-export const LERN_STANDARD: LernEinst = { fokus: 25, pause: 5, lang: 20, runden: 4, ziel: 120, auto: true, ton: true, weiter: false, erinnerung: "" };
+export type LernEinst = { fokus: number; pause: number; lang: number; runden: number; ziel: number; auto: boolean; ton: boolean; weiter: boolean; erinnerung: string; planAuto: boolean };
+export const LERN_STANDARD: LernEinst = { fokus: 25, pause: 5, lang: 20, runden: 4, ziel: 120, auto: true, ton: true, weiter: false, erinnerung: "", planAuto: true };
 export const RHYTHMEN = [
   { name: "Kurz", text: "25 Min. lernen, 5 Min. Pause", fokus: 25, pause: 5, lang: 20, runden: 4 },
   { name: "Lang", text: "50 Min. lernen, 10 Min. Pause", fokus: 50, pause: 10, lang: 30, runden: 3 },
@@ -147,7 +147,7 @@ class Sitzung {
   }
   async einstSpeichern(e: LernEinst) {
     const sauber: LernEinst = { fokus: grenze(e.fokus, 5, 180, 25), pause: grenze(e.pause, 1, 60, 5), lang: grenze(e.lang, 5, 90, 20), runden: grenze(e.runden, 2, 8, 4),
-      ziel: grenze(e.ziel, 10, 720, 120), auto: !!e.auto, ton: !!e.ton, weiter: !!e.weiter, erinnerung: /^\d{2}:\d{2}$/.test(e.erinnerung) ? e.erinnerung : "" };
+      ziel: grenze(e.ziel, 10, 720, 120), auto: !!e.auto, ton: !!e.ton, weiter: !!e.weiter, erinnerung: /^\d{2}:\d{2}$/.test(e.erinnerung) ? e.erinnerung : "", planAuto: e.planAuto !== false };
     this.einst = merk("lern:einst", sauber);
     const r = await sb.from("org_einstellungen").upsert({ user_id: auth.session?.user.id, lernen: sauber });
     if (r.error) daten.melden("Timer-Einstellungen nicht gespeichert: " + r.error.message, undefined, true);
