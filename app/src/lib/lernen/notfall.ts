@@ -7,6 +7,10 @@
 //    Paket mit den meisten Punkten je Stunde. Reicht die Zeit nicht für alle, kommen so möglichst viele Fächer über die Grenze,
 //    statt alle knapp darunter zu bleiben. (2) Puffer: das schwächste Fach bekommt den nächsten Block, bis alle bei der Zielmarke
 //    sind. (3) Die übrige Zeit geht dorthin, wo eine Stunde die meisten Punkte bringt.
+//  · In Schritt 1 kommt immer das Fach dran, das am wenigsten Zeit bis zur Grenze braucht. Schafft ein Fach sie auch mit der ganzen
+//    übrigen Zeit nicht, bekommen erst die anderen ihren Puffer und dieses Fach den Rest (NotKurs.hinten). Sonst fräße es den Puffer
+//    der anderen auf, ohne selbst zu bestehen – und „genau 50 Punkte, wenn alles sitzt“ ist kein sicheres Bestehen.
+//    Welches Fach zurücksteht, kann man auch selbst festlegen (NotEingabe.hinten) – oder keines zurückstellen.
 // Alles andere steht unter „wenn Zeit bleibt“. Ohne Oberfläche, damit es sich testen lässt.
 import { ertrag, klausurStand, restMinuten, teileVon } from "./klausur";
 import type { Kurs, KursId, KursKopf, Lektion, Stand } from "./typen";
@@ -14,12 +18,16 @@ import type { Kurs, KursId, KursKopf, Lektion, Stand } from "./typen";
 /** stufe: 0 = vorgezogen, 1 = zuerst, 2 = wenn Zeit bleibt */
 export type NotEintrag = { kid: KursId; l: Lektion; kapitel: string; kapitelId: string; nr: number; punkte: number; gesamt: number; min: number; dichte: number; stufe: 0 | 1 | 2; gelesen: boolean; teil: string; fragenOffen: number };
 /** frei: Lernzeit bis zum Tag vor dieser Klausur (für alle Fächer bis dahin, Reserve schon abgezogen) · bekommt: Minuten, die der Plan diesem Fach gibt · bedarf: Minuten für alles, was noch Punkte bringt
- *  jetzt / mitPlan: abgesicherte Klausurpunkte heute und wenn „zuerst“ sitzt · ohne: offene Lektionen ohne eigene Klausurpunkte (Brückenkurs, Überblick), die keine gewählte Lektion braucht */
-export type NotKurs = { kid: KursId; kopf: KursKopf; kurs: Kurs; klausur: number; frei: number; bekommt: number; bedarf: number; jetzt: number; mitPlan: number; max: number; belegt: boolean; zuerst: NotEintrag[]; spaeter: NotEintrag[]; ohne: NotEintrag[] };
+ *  jetzt / mitPlan: abgesicherte Klausurpunkte heute und wenn „zuerst“ sitzt · ohne: offene Lektionen ohne eigene Klausurpunkte (Brückenkurs, Überblick), die keine gewählte Lektion braucht
+ *  hinten: Das Fach schafft die Bestehensgrenze in der freien Zeit nicht – die anderen Fächer wurden zuerst mit Puffer abgesichert, es bekommt den Rest */
+export type NotKurs = { kid: KursId; kopf: KursKopf; kurs: Kurs; klausur: number; frei: number; bekommt: number; bedarf: number; jetzt: number; mitPlan: number; max: number; belegt: boolean; hinten: boolean; zuerst: NotEintrag[]; spaeter: NotEintrag[]; ohne: NotEintrag[] };
 export type Notfallplan = { kurse: NotKurs[]; frei: number; nutzbar: number; bedarf: number; reicht: boolean };
 
 /** Bestehensgrenze als Anteil der Punkte – so weit kommt jedes Fach zuerst */
 export const BESTEHEN = 0.5;
+/** Beständigkeit: Ein Fach, das beim letzten Ordnen des Kalenders vorn stand, bleibt vorn, solange es wenigstens so nah an die
+ *  Bestehensgrenze kommt (Anteil der Grenze) – sonst spränge der Plan an dieser Kante bei jeder kleinen Verschiebung hin und her. */
+export const NAH = 0.9;
 /** Zielmarke je Fach (von 100 Punkten), bevor Zeit in bessere Noten fließt: Bestehen mit Puffer */
 export const ZIEL = 60;
 /** Anteil der freien Lernzeit, der für Wiederholungen, Fehler und die Simulation frei bleibt.
@@ -35,7 +43,16 @@ export type NotEingabe = {
   stand: Record<string, Stand>;
   jetzt: number;
   vor?: string[];                     // vorgezogene Kapitel („kurs/kapitel“)
+  /** Gilt das Vorziehen nur bis zu einem Tag (Zwischenziel): bis = dieser Zeitpunkt, frei = Minuten Lernzeit bis dahin. Mehr wird nicht
+   *  vorgezogen, und diese Lernzeit fehlt dann allen Fächern, deren Klausur danach liegt. */
+  vorBis?: Map<string, { bis: number; frei: number }>;
   halten?: Map<string, 1 | 2>;        // Rang, den eine Lektion („kurs/lektion“) im Kalender gerade hat
+  /** Reicht die Zeit nicht für alle Fächer: welches zurücksteht. Ohne Angabe das, das am längsten bis zur Bestehensgrenze braucht;
+   *  "keins" = alle gleich behandeln (jedes so weit wie möglich an die Grenze, Puffer erst danach). */
+  hinten?: KursId | "keins";
+  /** Der Kalender ist schon nach dem Notfallplan geordnet: welche Fächer dabei zurückstanden. Daran hält die Rechnung fest (siehe NAH) –
+   *  ohne Angabe wird frisch gerechnet. */
+  zuletztHinten?: KursId[];
 };
 type Posten = NotEintrag & { treue: number; davor: string[]; drin: boolean };
 
@@ -67,8 +84,8 @@ export function notfallplan(ein: NotEingabe): Notfallplan {
         treue: (halt === 1 ? TREUE : halt === 2 ? 1 / TREUE : 1) * (1 + ORDNUNG * (1 - nr / anzahl)), davor: gelesen ? [] : davor.get(l.id) ?? [], drin: false });
     }
     const k: NotKurs = { kid: x.kopf.id, kopf: x.kopf, kurs: x.kurs, klausur: x.klausur, frei: Math.floor(x.frei * (1 - RESERVE)), bekommt: 0, bedarf: [...posten.values()].filter((p) => p.punkte >= 0.005).reduce((n, p) => n + p.min, 0),
-      jetzt: ks.punkte, mitPlan: ks.punkte, max: ks.max, belegt: teileVon(x.kurs).sicher, zuerst: [], spaeter: [], ohne: [] };
-    return { k, posten };
+      jetzt: ks.punkte, mitPlan: ks.punkte, max: ks.max, belegt: teileVon(x.kurs).sicher, hinten: false, zuerst: [], spaeter: [], ohne: [] };
+    return { k, posten, frueh: [] as { bis: number; min: number }[] };   // frueh: Minuten, die vor einem Zwischenziel liegen müssen
   });
 
   /** Das Paket zu einer Lektion: sie selbst und alles Ungelesene, das davor dran sein muss und noch nicht gewählt ist */
@@ -78,8 +95,18 @@ export function notfallplan(ein: NotEingabe): Notfallplan {
     return out;
   };
   const wert = (pk: Posten[], treue: number) => { const min = pk.reduce((n, x) => n + x.min, 0); return min ? (pk.reduce((n, x) => n + x.punkte, 0) / min) * treue : 0; };
-  // Passt ein Paket noch hinein? Bis zu jeder Klausur darf die Summe der gewählten Lektionen aller bis dahin geprüften Fächer die freie Zeit nicht übersteigen.
-  const passt = (k: NotKurs, min: number) => { let s = 0; for (const x of kurse) { s += x.k.bekommt + (x.k === k ? min : 0); if (x.k.klausur >= k.klausur && s > x.k.frei + 1e-6) return false; } return true; };
+  // Passt ein Paket noch hinein? Bis zu jeder Klausur darf die Summe der gewählten Lektionen aller bis dahin geprüften Fächer die freie Zeit
+  // nicht übersteigen. Dazu zählt, was ein späteres Fach für ein Zwischenziel schon vorher braucht (bis = Tag des Zwischenziels bei so einem Paket).
+  const passt = (k: NotKurs, min: number, bis?: number) => {
+    let s = 0;
+    for (const x of kurse) {
+      s += x.k.bekommt + (x.k === k ? min : 0);
+      let davor = 0;
+      for (const y of kurse) if (y.k.klausur > x.k.klausur) { for (const f of y.frueh) if (f.bis <= x.k.klausur) davor += f.min; if (y.k === k && bis != null && bis <= x.k.klausur) davor += min; }
+      if ((x.k.klausur >= k.klausur || (bis != null && bis <= x.k.klausur)) && s + davor > x.k.frei + 1e-6) return false;
+    }
+    return true;
+  };
   const nimm = (k: NotKurs, pk: Posten[], stufe: 0 | 1) => { for (const p of pk) { p.drin = true; p.stufe = stufe; k.bekommt += p.min; k.mitPlan += p.punkte; } };
   /** das ergiebigste Paket eines Fachs, das noch passt */
   const bestes = (x: (typeof kurse)[number]) => {
@@ -92,25 +119,74 @@ export function notfallplan(ein: NotEingabe): Notfallplan {
     return best;
   };
 
-  // 0. vorgezogene Kapitel, in Kursreihenfolge
+  // 0. vorgezogene Kapitel, in Kursreihenfolge. Gilt das Vorziehen nur bis zu einem Tag (Zwischenziel, z. B. ein Bonustest), dann nur
+  //    so viel, wie bis dahin zu schaffen ist – der Rest des Kapitels bleibt in der normalen Reihenfolge. (Hier zählt die ganze freie
+  //    Zeit, ohne Reserve: Für einen Test in zwei Tagen wiederholt man nicht erst nächste Woche.)
+  let vorMin = 0; const voll = new Set<string>();
   for (const x of kurse) for (const p of [...x.posten.values()].sort((a, b) => a.nr - b.nr)) {
-    if (p.drin || !vor.has(`${x.k.kid}/${p.kapitelId}`)) continue;
-    const pk = paket(x.posten, p); if (passt(x.k, pk.reduce((n, y) => n + y.min, 0))) nimm(x.k, pk, 0);
+    const kap = `${x.k.kid}/${p.kapitelId}`;
+    if (p.drin || !vor.has(kap) || voll.has(kap)) continue;
+    const pk = paket(x.posten, p), min = pk.reduce((n, y) => n + y.min, 0), ende = ein.vorBis?.get(kap);
+    if (ende && vorMin >= ende.frei) { voll.add(kap); continue; }   // so viel, wie bis dahin Lernzeit frei ist (das letzte Paket darf überstehen)
+    if (passt(x.k, min, ende?.bis)) { nimm(x.k, pk, 0); vorMin += min; if (ende) x.frueh.push({ bis: ende.bis, min }); }
   }
-  // 1. über die Bestehensgrenze: unter allen Fächern, die noch darunter liegen, immer das ergiebigste Paket
-  for (;;) {
-    const b = kurse.filter((x) => x.k.mitPlan < BESTEHEN * x.k.max).map((x) => ({ x, b: bestes(x) })).filter((y) => y.b).sort((a, c) => c.b!.w - a.b!.w)[0];
-    if (!b) break;
-    nimm(b.x.k, b.b!.pk, 1);
-  }
-  // 2. Puffer bis zur Zielmarke: immer das Fach, das am weitesten zurückliegt, bekommt sein ergiebigstes Paket
-  const ziel = (k: NotKurs) => (ZIEL / 100) * k.max, dabei = new Set(kurse.filter((x) => x.k.mitPlan < ziel(x.k)));
-  while (dabei.size) {
-    const x = [...dabei].sort((a, b) => a.k.mitPlan / a.k.max - b.k.mitPlan / b.k.max)[0], b = bestes(x);
-    if (!b) { dabei.delete(x); continue; }
-    nimm(x.k, b.pk, 1);
-    if (x.k.mitPlan >= ziel(x.k)) dabei.delete(x);
-  }
+  type Fach = (typeof kurse)[number];
+  const unter = (x: Fach) => x.k.mitPlan < BESTEHEN * x.k.max, ziel = (k: NotKurs) => (ZIEL / 100) * k.max;
+  /** über die Bestehensgrenze: unter den Fächern der Menge, die noch darunter liegen, immer das ergiebigste Paket */
+  const bestehen = (menge: Fach[]) => {
+    for (;;) {
+      const b = menge.filter(unter).map((x) => ({ x, b: bestes(x) })).filter((y) => y.b).sort((a, c) => c.b!.w - a.b!.w)[0];
+      if (!b) break;
+      nimm(b.x.k, b.b!.pk, 1);
+    }
+  };
+  /** Puffer bis zur Zielmarke: immer das Fach der Menge, das am weitesten zurückliegt, bekommt sein ergiebigstes Paket */
+  const puffer = (menge: Fach[]) => {
+    const dabei = new Set(menge.filter((x) => x.k.mitPlan < ziel(x.k)));
+    while (dabei.size) {
+      const x = [...dabei].sort((a, b) => a.k.mitPlan / a.k.max - b.k.mitPlan / b.k.max)[0], b = bestes(x);
+      if (!b) { dabei.delete(x); continue; }
+      nimm(x.k, b.pk, 1);
+      if (x.k.mitPlan >= ziel(x.k)) dabei.delete(x);
+    }
+  };
+  // Probieren und zurücknehmen: Für Schritt 1 wird je Fach erst gerechnet, was es bis zur Grenze kostet
+  type Merk = { bekommt: number; mitPlan: number; drin: [Posten, 0 | 1 | 2][] }[];
+  const sichern = (): Merk => kurse.map((x) => ({ bekommt: x.k.bekommt, mitPlan: x.k.mitPlan, drin: [...x.posten.values()].filter((p) => p.drin).map((p) => [p, p.stufe] as [Posten, 0 | 1 | 2]) }));
+  const laden = (m: Merk) => kurse.forEach((x, i) => { x.k.bekommt = m[i].bekommt; x.k.mitPlan = m[i].mitPlan; for (const p of x.posten.values()) { p.drin = false; p.stufe = 2; } for (const [p, st] of m[i].drin) { p.drin = true; p.stufe = st; } });
+  /** ein Fach über die Bestehensgrenze bringen (immer sein ergiebigstes Paket); false, wenn die Zeit dafür nicht reicht */
+  const bisGrenze = (x: Fach) => { while (unter(x)) { const b = bestes(x); if (!b) return false; nimm(x.k, b.pk, 1); } return true; };
+
+  // 1. über die Bestehensgrenze: immer das Fach, das am wenigsten Zeit dafür braucht – so bestehen mit der vorhandenen Zeit möglichst
+  //    viele Fächer. Was die Grenze auch mit der ganzen übrigen Zeit nicht schafft, kommt nach hinten.
+  //    Von Hand zurückgestellt (ein.hinten): Dieses Fach nimmt an der Auswahl nicht teil.
+  const fest = ein.hinten && ein.hinten !== "keins" ? kurse.find((x) => x.k.kid === ein.hinten && unter(x)) : undefined;
+  //    Beständigkeit, wenn der Kalender schon nach dem Notfallplan geordnet ist: Was dabei vorn stand, bleibt vorn, solange es die Grenze
+  //    wenigstens fast schafft; was zurückstand, kommt nur wieder nach vorn, wenn es die Grenze ganz schafft.
+  const war = ein.zuletztHinten ? new Set<string>(ein.zuletztHinten) : null;
+  const vorn = kurse.filter((x) => !unter(x)); let offen = kurse.filter((x) => unter(x) && x !== fest);
+  //    Je Aufruf: erst alle, die die Grenze ganz schaffen (das billigste zuerst); dann – wenn knapp erlaubt ist – die, die knapp davor landen (das nächste zuerst).
+  const waehlen = (kandidaten: Fach[], knapp: boolean) => {
+    let rest = kandidaten;
+    while (rest.length) {
+      const merk = sichern(); let best: { x: Fach; min: number; ganz: boolean; stand: number } | null = null;
+      for (const x of rest) {
+        const vorher = x.k.bekommt, ganz = bisGrenze(x), min = x.k.bekommt - vorher, stand = x.k.mitPlan / x.k.max; laden(merk);
+        if (!ganz && !(knapp && stand >= NAH * BESTEHEN)) continue;
+        if (!best || (ganz && !best.ganz) || (ganz === best.ganz && (ganz ? min < best.min : stand > best.stand))) best = { x, min, ganz, stand };
+      }
+      if (!best) break;
+      const gewaehlt = best.x; bisGrenze(gewaehlt); vorn.push(gewaehlt); rest = rest.filter((x) => x !== gewaehlt); offen = offen.filter((x) => x !== gewaehlt);
+    }
+  };
+  if (war) waehlen(offen.filter((x) => !war.has(x.k.kid)), true);
+  waehlen(offen, false);
+  const hinten = fest ? [fest, ...offen] : offen;
+  // 2. Puffer bis zur Zielmarke – erst für die Fächer, die bestehen können; die anderen bekommen danach, was übrig ist
+  //    (unter ihnen immer das ergiebigste Paket). „keins“: Niemand steht zurück – erst jedes Fach so weit wie möglich an die Grenze.
+  if (ein.hinten === "keins") bestehen(hinten);
+  else { puffer(vorn); bestehen(hinten); for (const x of hinten) x.k.hinten = vorn.length > 0 && unter(x); }
+  puffer(kurse);
   // 3. die übrige Zeit dorthin, wo eine Stunde die meisten Punkte bringt
   for (;;) {
     const b = kurse.map((x) => ({ x, b: bestes(x) })).filter((y) => y.b).sort((a, c) => c.b!.w - a.b!.w)[0];

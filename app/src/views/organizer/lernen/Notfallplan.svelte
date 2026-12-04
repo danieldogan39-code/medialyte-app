@@ -4,6 +4,7 @@
   import Icon from "../../../components/Icon.svelte";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { BESTEHEN, RESERVE, ZIEL, type NotEintrag, type NotKurs } from "../../../lib/lernen/notfall";
+  import type { KursId } from "../../../lib/lernen/typen";
   import { pkt, teileVon } from "../../../lib/lernen/klausur";
   import { md, mdZeile } from "../../../lib/lernen/md";
   import { sitzung } from "../../../lib/organizer/sitzung.svelte";
@@ -27,12 +28,34 @@
     try { const r = await lernen.notfallAus(); if (r) daten.melden("Zurück beim vollen Plan: alle Lektionen sind wieder gleich wichtig"); else daten.melden("Das ging gerade nicht – bitte gleich noch einmal versuchen", undefined, true); }
     finally { laeuft = false; }
   }
+  // Reicht die Zeit nicht für alle Fächer: welches zurücksteht (Vorschlag der Rechnung oder eigene Wahl)
+  const hinten = $derived(kurse.filter((k) => k.hinten)), wahl = $derived(sitzung.einst.hinten);
+  // Was jede Wahl bedeuten würde – das sind mehrere ganze Rechnungen. Während der Kalender umgebaut wird (dabei ändern sich die Aufgaben
+  // dutzendfach), bleibt deshalb der letzte Stand stehen; neu gerechnet wird erst wieder in Ruhe.
+  let optionen = $state<typeof lernen.notfallWahl>([]);
+  $effect(() => { if (!laeuft && !org.plant && !lernen.planGleichtAn) optionen = lernen.notfallWahl; });
+  const kurz = (t: string) => t.replace(/^Externes /, "").replace(/^Allgemeine /, "").replace(/^Internationales /, "Int. ");
+  const kuerzel = (kid: string) => ({ im: "IM", bwl: "BWL", rewe: "ReWe", mathe: "Mathe" })[kid] ?? kid;
+  const und = (l: string[]) => (l.length < 2 ? l.join("") : l.slice(0, -1).join(", ") + " und " + l[l.length - 1]);
+  async function zurueckstellen(wert: "" | "keins" | KursId) {
+    if (laeuft || wahl === wert) return; laeuft = true;
+    try { if (!(await lernen.hintenWaehlen(wert))) daten.melden("Das ließ sich gerade nicht speichern", undefined, true); }
+    finally { laeuft = false; }
+  }
   const vor = (kid: string, kap: string) => lernen.vorgezogen.includes(`${kid}/${kap}`);
   const kapTitel = (t: string) => t.replace(/^\d+\s*[·.:–-]?\s+/, "").replace(/\s*\((Einheit|Einheiten|Modul|Module)[^)]*\)/, "");
   // vorziehen: ein Kapitel oder alle Kapitel eines Zwischenziels
   async function vorziehen(k: NotKurs, kapitel: string[], ein: boolean, bis?: string) {
     if (laeuft) return; laeuft = true;
-    try { if (!(await lernen.kapitelVor(k.kid, kapitel, ein, bis))) daten.melden("Das ließ sich gerade nicht speichern", undefined, true); }
+    const vorher = new Set(hinten.map((x) => x.kid));
+    try {
+      if (!(await lernen.kapitelVor(k.kid, kapitel, ein, bis))) daten.melden("Das ließ sich gerade nicht speichern", undefined, true);
+      else {
+        // Vorziehen kostet die anderen Fächer Zeit – sagen, wenn dadurch ein Fach zurückfällt
+        const neu = (lernen.notfall?.kurse ?? []).filter((x) => x.hinten && !vorher.has(x.kid));
+        if (ein && neu.length) daten.melden(`Dadurch ${neu.length === 1 ? "steht" : "stehen"} jetzt ${und(neu.map((x) => x.kopf.titel))} zurück – die Lernzeit reicht nicht mehr für alle Fächer.`, undefined, true);
+      }
+    }
     finally { laeuft = false; }
   }
   const link = (k: NotKurs, e: NotEintrag) => (e.gelesen ? `#/o/lernen/abfrage/lektion/${k.kid}/${e.l.id}` : `#/o/lernen/${k.kid}/${e.l.id}`);
@@ -76,12 +99,37 @@
       {/if}
     </section>
 
+    {#if optionen.length}
+      <section class="wahl card">
+        <b>Für alle Fächer reicht die Lernzeit nicht sicher – was soll zurückstehen?</b>
+        <p>
+          Der Plan sichert zuerst die Fächer ab, die bestehen können, mit einem Puffer bis etwa {ZIEL} Punkte – genau {Math.round(BESTEHEN * 100)} Punkte, „wenn alles sitzt“, sind kein sicheres Bestehen. Was zurücksteht, bekommt die übrige Zeit.
+          {#if !wahl}Der Vorschlag stellt zurück, was am längsten bis zur Bestehensgrenze bräuchte. Wie leicht dir ein Fach fällt, weiß die Rechnung nicht – du schon.{/if}
+        </p>
+        <div class="opt" role="radiogroup" aria-label="Welches Fach zurücksteht">
+          {#each optionen as o (o.wert)}
+            {@const ein = wahl === o.wert}
+            {@const plan = ein && nf ? nf : o.plan}
+            {@const z = plan.kurse.filter((k) => k.hinten)}
+            <button class="o" class:on={ein} role="radio" aria-checked={ein} disabled={laeuft || org.plant} onclick={() => zurueckstellen(o.wert)}>
+              <span class="o-m" aria-hidden="true"></span>
+              <span class="o-t">
+                <b>{o.wert === "" ? `Vorschlag: ${z.length ? und(z.map((k) => kurz(k.kopf.titel))) + (z.length === 1 ? " steht" : " stehen") + " zurück" : "kein Fach steht zurück"}` : o.wert === "keins" ? "Keins zurückstellen – alle gleich behandeln" : `${kurz(plan.kurse.find((k) => k.kid === o.wert)?.kopf.titel ?? "")} zurückstellen`}</b>
+                <span class="o-p">{#each [...plan.kurse].sort((x, y) => x.klausur - y.klausur) as k (k.kid)}<span class:gut={k.mitPlan >= k.max * 0.55} class:tief={k.mitPlan < k.max / 2}><small>{kuerzel(k.kid)}</small> <i class="num">{Math.round(k.mitPlan)}</i></span>{/each}</span>
+              </span>
+            </button>
+          {/each}
+        </div>
+        <small class="o-l">Die Zahlen: Klausurpunkte von 100, wenn „Das zuerst“ sitzt. Ab etwa {ZIEL} ist ein Fach mit Puffer abgesichert, unter {Math.round(BESTEHEN * 100)} reicht es nicht.</small>
+      </section>
+    {/if}
+
     <details class="regel">
       <summary><Icon name="info" size={14} />So rechnet der Notfallplan<Icon name="down" size={14} /></summary>
       <p>An jeder Lektion hängen Klausurpunkte, die du noch nicht sicher hast. Geteilt durch die Zeit für einen Durchgang (lesen und einmal abfragen) ergibt das ihre Punkte je Stunde. Was eine Lektion voraussetzt, kommt mit.</p>
       <ol>
-        <li><b>Über die Bestehensgrenze.</b> Unter allen Fächern, die noch unter {Math.round(BESTEHEN * 100)} % liegen, kommt immer das dran, was die meisten Punkte je Stunde bringt. Reicht die Zeit nicht für alle, kommen so möglichst viele Fächer über die Grenze.</li>
-        <li><b>Puffer.</b> Danach bekommt immer das schwächste Fach den nächsten Block, bis alle bei etwa {ZIEL} Punkten sind.</li>
+        <li><b>Über die Bestehensgrenze.</b> Jedes Fach, das unter {Math.round(BESTEHEN * 100)} % liegt, bekommt die Lektionen mit den meisten Punkten je Stunde, bis es die Grenze erreicht – zuerst das Fach, das dafür am wenigsten Zeit braucht. So bestehen mit der vorhandenen Zeit möglichst viele Fächer.</li>
+        <li><b>Puffer.</b> Danach bekommt immer das schwächste dieser Fächer den nächsten Block, bis alle bei etwa {ZIEL} Punkten sind – genau {Math.round(BESTEHEN * 100)} Punkte, „wenn alles sitzt“, wären kein sicheres Bestehen. Ein Fach, das die Grenze auch mit der ganzen übrigen Zeit nicht schafft, steht zurück und bekommt, was danach übrig ist: Sonst fräße es den Puffer der anderen auf, ohne selbst zu bestehen. Welches Fach zurücksteht, kannst du oben selbst festlegen.</li>
         <li><b>Der Rest</b> geht dorthin, wo eine Stunde die meisten Punkte bringt.</li>
       </ol>
       <p>{Math.round(RESERVE * 100)} % der Lernzeit bleiben frei: Bis eine Frage sitzt, braucht sie nach dem ersten Durchgang noch zwei bis drei kurze Wiederholungen.</p>
@@ -110,7 +158,10 @@
             <i class="plan" style="width: {(k.mitPlan / k.max) * 100}%"></i><i class="jetzt" style="width: {(k.jetzt / k.max) * 100}%"></i>
             <span class="marke" title="Bestehensgrenze"><small>{k.max / 2}</small></span>
           </div>
-          <p class="zeit"><b class="num">{std(k.bekommt)}</b> im Plan{#if k.bedarf > k.bekommt + 4} · für alles bräuchtest du <b class="num">{std(k.bedarf)}</b>{/if}{#if k.mitPlan < k.max / 2} · <em>das reicht noch nicht zum Bestehen – jede Stunde mehr Lernzeit hilft hier am meisten</em>{/if}</p>
+          <p class="zeit"><b class="num">{std(k.bekommt)}</b> im Plan{#if k.bedarf > k.bekommt + 4} · für alles bräuchtest du <b class="num">{std(k.bedarf)}</b>{/if}{#if k.mitPlan < k.max / 2 && !k.hinten} · <em>das reicht noch nicht zum Bestehen – jede Stunde mehr Lernzeit hilft hier am meisten</em>{/if}</p>
+          {#if k.hinten}
+            <p class="hinten"><Icon name="info" size={15} /><span><b>Dieses Fach steht zurück.</b> Die Lernzeit reicht nicht für alle Fächer – der Plan sichert zuerst die anderen mit Puffer ab, dieses bekommt den Rest. Du willst es anders? Leg oben fest, welches Fach zurücksteht, zieh unten einzelne Kapitel vor – oder mach mehr Lernzeit frei.</span></p>
+          {/if}
         </div>
 
         {#each ziele as zz (zz.id)}
@@ -192,6 +243,25 @@
   .schalter b { color: var(--text); }
   .schalter small { color: var(--text-2); font-size: .86rem; line-height: 1.45; }
   .schalter .btn { flex: none; }
+  .wahl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px 16px; border-radius: 18px; margin-top: 12px; --f: var(--n); }
+  .wahl > b { color: var(--text); }
+  .wahl p { margin: 0; color: var(--text-2); font-size: .88rem; line-height: 1.5; }
+  .opt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .o { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 48px; padding: 9px 12px; border-radius: 14px; border: 1px solid var(--line-2); background: none; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+  .o.on { border-color: var(--n); background: color-mix(in srgb, var(--n) 9%, transparent); }
+  .o:disabled { opacity: .6; cursor: default; }
+  .o-m { flex: none; width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--line-2); }
+  .o.on .o-m { border-color: var(--n); background: radial-gradient(circle, var(--n) 0 45%, transparent 50%); }
+  .o-t { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; min-width: 0; }
+  .o-t b { color: var(--text); font-weight: 600; font-size: .9rem; line-height: 1.3; }
+  .o-p { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .84rem; }
+  .o-p small { color: var(--steel); }
+  .o-p i { font-style: normal; color: var(--text); }
+  .o-p .gut i { color: #4CC38A; }
+  .o-p .tief i { color: var(--n); }
+  .o-l { color: var(--steel); font-size: .78rem; line-height: 1.4; }
+  @media (min-width: 760px) { .opt { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (hover: hover) and (pointer: fine) { .o:not(:disabled):hover { border-color: color-mix(in srgb, var(--n) 55%, var(--line-2)); } }
   .regel { margin: 10px 2px 0; color: var(--text-2); font-size: .86rem; line-height: 1.5; }
   .regel > summary { color: var(--steel); font-size: .86rem; }
   .regel p { margin: 4px 0 8px; }
@@ -225,6 +295,9 @@
   .zeit { margin: 0; color: var(--text-2); font-size: .88rem; line-height: 1.45; }
   .zeit b { color: var(--text); }
   .zeit em { font-style: normal; color: var(--n); }
+  .hinten { margin: 0; display: flex; gap: 9px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--n) 9%, transparent); color: var(--text-2); font-size: .86rem; line-height: 1.45; }
+  .hinten :global(svg) { flex: none; margin-top: 2px; color: var(--n); }
+  .hinten b { color: var(--text); font-weight: 600; }
   .zwischen { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1px dashed color-mix(in srgb, var(--f) 55%, transparent); background: color-mix(in srgb, var(--f) 6%, transparent); }
   .z-ic { width: 32px; height: 32px; flex: none; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--f) 20%, transparent); color: var(--f); }
   .z-t { flex: 1; min-width: 0; display: grid; gap: 2px; }

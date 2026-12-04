@@ -11,7 +11,7 @@ import { norm } from "../organizer/schnell";
 import { kapazitaet, type Iv } from "../organizer/planer";
 import { beherrschung, weiter, type Antwort } from "./pruefen";
 import { lektionsDauer } from "./klausur";
-import { notfallplan, type Notfallplan } from "./notfall";
+import { notfallplan, type NotEingabe, type Notfallplan } from "./notfall";
 import { erzeuge } from "./generator";
 import { istDesktop } from "../appupdate.svelte";
 import { sitzung } from "../organizer/sitzung.svelte";
@@ -194,17 +194,46 @@ class Lernen {
   // ---------- Notfallplan: was bis zu den Klausuren am meisten Punkte bringt (notfall.ts)
   // Gerechnet wird immer – ob Kalender und „Hier geht es weiter“ ihm folgen, entscheidet die Einstellung (sitzung.einst.notfall).
   #takt = $derived(Math.floor(org.jetzt / 600_000) * 600_000);   // alle zehn Minuten neu reicht
-  notfall = $derived.by((): Notfallplan | null => {
+  /** Fächer, die bei dieser Wahl zurückstünden – frisch gerechnet, als Merkzettel für die Beständigkeit ("-" = keines) */
+  #hintenBei(wert: string): string {
+    const ein = this.#notEin; if (!ein) return "";
+    return notfallplan({ ...ein, hinten: (wert || undefined) as KursId | "keins" | undefined }).kurse.filter((k) => k.hinten).map((k) => k.kid).join(",") || "-";
+  }
+  /** Eingabe für die Rechnung – ohne die Wahl, welches Fach zurücksteht (die kommt je Aufruf dazu) */
+  #notEin = $derived.by((): NotEingabe | null => {
     const jetzt = this.#takt, da = KURSE.filter((k) => this.kurse[k.id]);
     if (!da.length) return null;
     const klausur = untrack(() => new Map(da.map((k) => [k.id, Date.parse(this.klausur(k))])));
     // belegte Zeiten wie beim Planen; die Lektionen selbst gelten als verschiebbar, alles andere behält seinen Platz
     const j = jetzt - TAG, belegt: Iv[] = [...org.termine.filter((t) => !t.ganztag && Date.parse(t.ende) > j).map((t) => [Date.parse(t.start), Date.parse(t.ende)] as Iv), ...org.fahrten(j).map((f) => [f.von, f.bis] as Iv)];
     const fest = org.aufgaben.filter((a) => !a.erledigt && a.geplant && (!a.lektion || a.lektion.endsWith("/pruefung")));
-    const frei = kapazitaet({ belegt, gewohnheiten: org.gewohnheiten, einst: org.einst, routine: org.routine, fest, jetzt, bis: da.map((k) => tagBeginn(klausur.get(k.id)!).getTime()) });
+    // vorgezogene Kapitel, die noch gelten (der Tag kommt aus dem Zehn-Minuten-Takt, damit nicht jede halbe Minute neu gerechnet wird);
+    // mit Enddatum (Zwischenziel): Lernzeit bis zu diesem Tag – ist er heute, bis heute Abend
+    const h = tagKey(jetzt), vor = sitzung.einst.vor.map((x) => x.split("@") as [string, string | undefined]).filter(([, bis]) => !bis || bis >= h);
+    const mitEnde = vor.filter(([, bis]) => !!bis) as [string, string][];
+    const ende = mitEnde.map(([, bis]) => (bis > h ? keyZuDatum(bis) : plusTage(keyZuDatum(bis), 1)).getTime());
+    const frei = kapazitaet({ belegt, gewohnheiten: org.gewohnheiten, einst: org.einst, routine: org.routine, fest, jetzt, bis: [...da.map((k) => tagBeginn(klausur.get(k.id)!).getTime()), ...ende] });
     const halten = new Map<string, 1 | 2>();
     if (sitzung.einst.notfall) for (const a of org.aufgaben) if (!a.erledigt && a.lektion && !a.lektion.endsWith("/pruefung")) halten.set(a.lektion, a.prio === 3 ? 2 : 1);
-    return notfallplan({ kurse: da.map((kopf, i) => ({ kopf, kurs: this.kurse[kopf.id]!, klausur: klausur.get(kopf.id)!, frei: frei[i] })), stand: this.stand, jetzt, vor: this.vorgezogen, halten });
+    return { kurse: da.map((kopf, i) => ({ kopf, kurs: this.kurse[kopf.id]!, klausur: klausur.get(kopf.id)!, frei: frei[i] })), stand: this.stand, jetzt,
+      vor: [...new Set(vor.map(([kap]) => kap))], vorBis: new Map(mitEnde.map(([kap], i) => [kap, { bis: ende[i], frei: frei[da.length + i] }])), halten };
+  });
+  notfall = $derived.by((): Notfallplan | null => {
+    const ein = this.#notEin;
+    // Beständigkeit nur, wenn der Kalender nach dem Notfallplan geordnet ist
+    const z = sitzung.einst.notfall ? sitzung.einst.hintenZuletzt : "";
+    return ein ? notfallplan({ ...ein, hinten: (sitzung.einst.hinten || undefined) as KursId | "keins" | undefined, zuletztHinten: z ? (z === "-" ? [] : (z.split(",") as KursId[])) : undefined }) : null;
+  });
+  /** Was jede Wahl bedeuten würde (nur wenn die Zeit nicht für alle Fächer reicht): Vorschlag, je ein Fach zurückgestellt, keines.
+   *  Gerechnet wird erst, wenn die Notfallplan-Seite danach fragt. */
+  notfallWahl = $derived.by((): { wert: "" | "keins" | KursId; plan: Notfallplan }[] => {
+    const ein = this.#notEin; if (!ein) return [];
+    const rechne = (wert: "" | "keins" | KursId) => ({ wert, plan: notfallplan({ ...ein, hinten: (wert || undefined) as KursId | "keins" | undefined }) });
+    const vorschlag = rechne(""), keins = rechne("keins");
+    // nur zeigen, wenn überhaupt etwas zu entscheiden ist: Irgendein Fach bleibt unter der Bestehensgrenze
+    if (!keins.plan.kurse.some((k) => k.mitPlan < k.max / 2) && !vorschlag.plan.kurse.some((k) => k.hinten)) return [];
+    const unten = vorschlag.plan.kurse.filter((k) => k.jetzt < k.max / 2).map((k) => k.kid);
+    return [vorschlag, ...unten.map(rechne), keins];
   });
   /** Vorgezogene Kapitel („kurs/kapitel“), die gerade gelten: Ein Kapitel, das für ein Zwischenziel vorgezogen wurde, reiht sich nach dessen Tag von selbst wieder ein. */
   get vorgezogen(): string[] {
@@ -337,6 +366,8 @@ class Lernen {
       // Notfallplan: Was neu unter „zuerst“ steht (weil anderes inzwischen sitzt), braucht erst eine Lerneinheit im Kalender
       if (auto && sitzung.einst.notfall && KURSE.some((k) => this.ungeplant(k.id) > 0)) await this.planAnlegen(KURSE.map((k) => k.id), true);
       const sicherung = new Map<string, PlanSicher>(), ids = new Set<string>(), jetzt = new Date().toISOString(), modus = sitzung.einst.notfall;
+      // welche Fächer in diesem Durchgang zurückstehen (gleicher Stand wie die Ränge unten) – wird am Ende für die Beständigkeit gemerkt
+      const hintenJetzt = modus ? (this.notfall?.kurse ?? []).filter((k) => k.hinten).map((k) => k.kid).join(",") || "-" : "";
       // eng: Im Notfallplan hat die gestaffelte Verteilung zuletzt nicht vor alle Klausuren gepasst – dann gilt streng „das nächste Fach zuerst“
       const eng = modus && lies("lern:plan-eng", false);
       const merken = (a: (typeof org.aufgaben)[number]) => { if (!sicherung.has(a.id)) sicherung.set(a.id, { id: a.id, geplant: a.geplant, frist: a.frist, position: a.position, fixiert: a.fixiert, erledigt: a.erledigt, prio: a.prio }); };
@@ -393,6 +424,8 @@ class Lernen {
       }
       const verschoben = org.aufgaben.filter((a) => ids.has(a.id) && vorher.get(a.id) !== a.geplant).length, geaendert = verschoben + [...aend.values()].filter((z) => "erledigt" in z).length + neuGelesen.length;
       this.#planSicherung = geaendert ? [...sicherung.values()] : []; this.planRuecknehmbar = geaendert > 0;
+      // der Kalender trägt jetzt den neuen Rang: merken, was zurücksteht
+      if (modus && sitzung.einst.notfall && sitzung.einst.hintenZuletzt !== hintenJetzt) await sitzung.einstSpeichern({ ...sitzung.einst, hintenZuletzt: hintenJetzt });
       merk("lern:plan-merkmal", this.#planMerkmal());
       return { geaendert };
     } finally { this.planGleichtAn = false; }
@@ -411,7 +444,9 @@ class Lernen {
   /** Notfallplan einschalten: fehlende Lerneinheiten für „zuerst“ anlegen und den Kalender danach ordnen */
   async notfallAnwenden(): Promise<{ geaendert: number; neu: number } | null> {
     if (this.planGleichtAn || org.plant || !auth.session) return null;
-    if (!sitzung.einst.notfall && !(await sitzung.einstSpeichern({ ...sitzung.einst, notfall: true }))) return null;
+    // Merkzettel für die Beständigkeit: das, was gerade auf der Seite stand – beim Umbau des Kalenders verschiebt sich die freie Zeit leicht,
+    // und ein Fach an der Kante soll deswegen nicht gleich die Seite wechseln
+    if (!sitzung.einst.notfall && !(await sitzung.einstSpeichern({ ...sitzung.einst, notfall: true, hintenZuletzt: this.#hintenBei(sitzung.einst.hinten) }))) return null;
     merk("lern:plan-eng", false);   // neu prüfen, ob die gestaffelte Verteilung passt
     const r = await this.planAnlegen(KURSE.map((k) => k.id), true), a = await this.planAngleichen(false);
     this.#planSicherung = []; this.planRuecknehmbar = false;   // zurück geht es hier über „Zurück zum vollen Plan“
@@ -420,7 +455,7 @@ class Lernen {
   /** Notfallplan ausschalten: alle Lerneinheiten wieder gleich wichtig und in Kursreihenfolge */
   async notfallAus(): Promise<{ geaendert: number } | null> {
     if (this.planGleichtAn || org.plant || !auth.session) return null;
-    if (!(await sitzung.einstSpeichern({ ...sitzung.einst, notfall: false }))) return null;
+    if (!(await sitzung.einstSpeichern({ ...sitzung.einst, notfall: false, hintenZuletzt: "" }))) return null;
     merk("lern:plan-eng", false);
     const zurueck = org.aufgaben.filter((a) => !a.erledigt && a.lektion && !a.lektion.endsWith("/pruefung") && a.prio !== 2);
     if (zurueck.length) {
@@ -440,6 +475,18 @@ class Lernen {
     // abgelaufene Einträge räumt jede Änderung mit auf
     const vor = sitzung.einst.vor.filter((x) => { const [kap, ende] = x.split("@"); return !s.includes(kap) && (!ende || ende >= h); });
     if (!(await sitzung.einstSpeichern({ ...sitzung.einst, vor: an ? [...vor, ...s.map((x) => (bis ? `${x}@${bis}` : x))] : vor }))) return false;
+    if (sitzung.einst.notfall && auth.session && !this.planGleichtAn && !org.plant) {
+      await this.planAnlegen(KURSE.map((x) => x.id), true); await this.planAngleichen(false);
+      this.#planSicherung = []; this.planRuecknehmbar = false;
+    }
+    return true;
+  }
+
+  /** Notfallplan: festlegen, welches Fach zurücksteht ("" = automatisch, "keins" = keines). Ist der Notfallplan aktiv, ordnet sich der Kalender gleich mit. */
+  async hintenWaehlen(wert: "" | "keins" | KursId) {
+    if (sitzung.einst.hinten === wert) return true;
+    // neu gewählt: Der Merkzettel für die Beständigkeit ist die frische Rechnung zu dieser Wahl (nicht mehr, was vorher zurückstand)
+    if (!(await sitzung.einstSpeichern({ ...sitzung.einst, hinten: wert, hintenZuletzt: sitzung.einst.notfall ? this.#hintenBei(wert) : "" }))) return false;
     if (sitzung.einst.notfall && auth.session && !this.planGleichtAn && !org.plant) {
       await this.planAnlegen(KURSE.map((x) => x.id), true); await this.planAngleichen(false);
       this.#planSicherung = []; this.planRuecknehmbar = false;
