@@ -62,6 +62,9 @@ type Basis = { id: string; erkl?: Md; tipp?: Md; punkte?: number; marke?: Marke[
  *  { w: "Kasse" }  = Begriff aus dem Vorrat unter der Tabelle einsetzen
  *  { e: ["Aktivtausch"] } = Begriff eintippen (alle gültigen Schreibweisen; Groß-/Kleinschreibung und Satzzeichen egal) */
 /** leer: Feld, das leer bleiben muss (z. B. die nicht benutzte Seite im T-Konto); art legt fest, ob es wie ein Einsetz- (w) oder ein Zahlenfeld (z) aussieht */
+/** Fachwort mit Erklärung zum Antippen: b = Begriff, a = weitere Schreibweisen/Formen, die im Text vorkommen,
+ *  e = sehr einfache Erklärung, k = Einordnung (wozu gehört das, wofür braucht man es), bsp = Beispiel */
+export type Fachwort = { b: string; a?: string[]; e: Md; k?: Md; bsp?: Md };
 export type Zelle = string | { z: number; tol?: number } | { w: string } | { e: string[] } | { leer: true; art?: "w" | "z" };
 export type Frage = Basis & (
   | { typ: "mc"; frage: Md; optionen: Md[]; richtig: number[] }          // eine oder mehrere richtige
@@ -125,6 +128,8 @@ export type Kurs = {
   ohneAnkreuzen?: boolean;
   quelle: string;        // Grundlage der Inhalte
   stand: string;         // Zeitpunkt der Fassung (neue Fassung → App lädt neu)
+  /** Fachwörter zum Antippen in den Aufgaben (fachwort.ts) */
+  glossar?: Fachwort[];
   /** Vokabular des Kurses: Begriff, Erklärung, Lektion (fehlt es, nimmt die App die Begriffslisten der Lektionen) */
   vokabeln?: { b: string; e: Md; l: string }[];
   /** Legende der Skript-Markierungen (fehlt, wenn das Skript nichts markiert) und ein Satz dazu, was im Skript zur Klausurrelevanz steht */

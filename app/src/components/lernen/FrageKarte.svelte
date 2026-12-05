@@ -10,6 +10,8 @@
   import { bewerten, de, gewertet, loesungText, teilpunkte, toleranz, zufall, type Antwort } from "../../lib/lernen/pruefen";
   import { hatStufen, hilfeStufen } from "../../lib/lernen/hilfe";
   import type { Frage, KursId, Lektion } from "../../lib/lernen/typen";
+  import { fachwoerter } from "../../lib/lernen/fachwort";
+  import { lernen } from "../../lib/lernen/lernen.svelte";
   // lektion und kurs: woher die Frage stammt – daraus kommt der Ansatz für die erste Hilfestufe. onfertig bekommt als Drittes, wie viele Hilfen genutzt wurden.
   let { frage, modus = "lernen", seed = 1, lektion = null, kurs = null, onfertig }: { frage: Frage; modus?: "lernen" | "pruefung"; seed?: number; lektion?: Lektion | null; kurs?: KursId | null; onfertig: (anteil: number, a: Antwort, hilfe: number) => void } = $props();
 
@@ -107,7 +109,8 @@
   const richtigText = $derived(loesungText(frage));
 </script>
 
-<div class="fk" class:ok={ergebnis?.anteil === 1} class:halb={mitHilfe} class:geloest class:falsch={ergebnis && ergebnis.anteil < 1 && !mitHilfe && !geloest}>
+<!-- Fachwörter zum Antippen: nur beim Lernen, nicht in der Prüfungssimulation -->
+<div class="fk" use:fachwoerter={modus === "lernen" && kurs ? lernen.kurse[kurs]?.glossar : null} class:ok={ergebnis?.anteil === 1} class:halb={mitHilfe} class:geloest class:falsch={ergebnis && ergebnis.anteil < 1 && !mitHilfe && !geloest}>
   <div class="frage md">{@html md(frage.frage)}</div>
   {#if frage.material?.length}<div class="material">{#each frage.material as b}<Baustein {b} farbe="#8B7CF7" />{/each}</div>{/if}
 
