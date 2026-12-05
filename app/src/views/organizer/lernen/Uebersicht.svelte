@@ -34,6 +34,12 @@
       }).filter((x) => x.kopf);
   });
   const heuteOffen = $derived(heute.filter((x) => !x.a.erledigt));
+  // Zwischenziele der nächsten 14 Tage (z. B. Bonustest) – mit eigener Vorbereitungsseite
+  const ziele = $derived.by(() => {
+    const tag = tagKey(org.jetzt), jetzt = new Date(tag + "T12:00:00").getTime();
+    return KURSE.flatMap((k) => (lernen.kurse[k.id]?.ziele ?? []).map((z) => ({ k, z, tage: Math.round((new Date(z.wann + "T12:00:00").getTime() - jetzt) / 86_400_000) })))
+      .filter((x) => x.tage >= 0 && x.tage <= 14).sort((a, b) => a.tage - b.tage);
+  });
   const heuteMin = $derived(heuteOffen.reduce((n, x) => n + x.a.dauer_min, 0));
 
   const ungeplant = $derived(KURSE.reduce((n, k) => n + lernen.ungeplant(k.id), 0));
@@ -69,6 +75,14 @@
 </header>
 
 <LernSuche />
+
+{#each ziele as x (x.k.id + x.z.id)}
+  <a class="ziel card" style="--f: {x.k.farbe}" href={`#/o/lernen/ziel/${x.k.id}/${x.z.id}`}>
+    <span class="z-ic"><Icon name="target" size={20} /></span>
+    <span class="z-t"><small>{x.k.titel} · {wt(x.z.wann + "T12:00:00")}, {dm(x.z.wann + "T12:00:00")} · {x.tage === 0 ? "heute" : x.tage === 1 ? "morgen" : `in ${x.tage} Tagen`}</small><b>{x.z.titel}</b><em>Vorbereitung: Stoff, Kurztest wie im Test, was du mitbringen musst</em></span>
+    <span class="z-los"><Icon name="right" size={16} /></span>
+  </a>
+{/each}
 
 <div class="oben">
   <section class="heute card">
@@ -306,4 +320,8 @@
   @media (hover: hover) and (pointer: fine) { .mini:hover { background: var(--hover); color: var(--text); } }
   @media (max-width: 860px) { .oben { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 700px) { .h-lek b, .w-t b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; } }
+  .ziel { display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 14px; text-decoration: none; color: var(--text); border-color: color-mix(in srgb, var(--f) 50%, transparent); background: color-mix(in srgb, var(--f) 8%, var(--panel)); }
+  .ziel .z-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--f) 20%, transparent); color: var(--f); }
+  .ziel .z-t { display: grid; gap: 1px; min-width: 0; flex: 1; } .ziel .z-t small { color: var(--steel); font-size: 12.5px; } .ziel .z-t b { font-size: 16px; } .ziel .z-t em { font-style: normal; color: var(--text-2); font-size: 13.5px; }
+  .ziel .z-los { flex: none; color: var(--steel); }
 </style>

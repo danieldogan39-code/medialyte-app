@@ -10,6 +10,7 @@
   import LektionSeite from "./LektionSeite.svelte";
   import Abfrage from "./Abfrage.svelte";
   import Pruefung from "./Pruefung.svelte";
+  import Ziel from "./Ziel.svelte";
   import Vokabeln from "./Vokabeln.svelte";
   import Fehlerheft from "./Fehlerheft.svelte";
   import Muendlich from "./Muendlich.svelte";
@@ -37,7 +38,9 @@
 {:else if t[0] === "notfall"}
   <Notfallplan />
 {:else if t[0] === "pruefung" && istKurs(t[1])}
-  {#key t[1]}<Pruefung kurs={t[1]} />{/key}
+  {#key t.join("/")}<Pruefung kurs={t[1]} ziel={t[2] === "kurz" ? t[3] ?? null : null} />{/key}
+{:else if t[0] === "ziel" && istKurs(t[1]) && t[2]}
+  {#key t.join("/")}<Ziel kurs={t[1]} ziel={t[2]} />{/key}
 {:else if istKurs(t[0]) && t[1]}
   {#key t[0] + t[1]}<LektionSeite kurs={t[0]} id={t[1]} />{/key}
 {:else if istKurs(t[0])}

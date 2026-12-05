@@ -146,7 +146,12 @@ export type Kurs = {
 };
 /** Teil der Klausur mit seinem Gewicht in Punkten (alle Teile zusammen = die ganze Klausur) */
 export type Klausurteil = { id: string; titel: string; punkte: number; text?: Md };
-export type Zwischenziel = { id: string; titel: string; wann: string; punkte: number; kapitel: string[]; text?: Md };
+/** test: Format des Tests (für den Kurztest zur Vorbereitung) · mitbringen: was am Tag dabei sein muss */
+export type Zwischenziel = { id: string; titel: string; wann: string; punkte: number; kapitel: string[]; text?: Md;
+  test?: { fragen: number; minuten: number; punkteJe: number }; mitbringen?: Md[];
+  /** Weg für Einsteiger: Etappen in der richtigen Reihenfolge. text = ganz einfache Erklärung der Etappe, schritte = Lektionen
+   *  (kern = gehört zum kürzesten Weg, wenn die Zeit knapp ist), optional = „nur wenn noch Zeit ist“ */
+  weg?: { titel: string; text?: Md; optional?: boolean; schritte: { l: string; kern?: boolean; warum?: Md }[] }[] };
 export type KursId = "mathe" | "rewe" | "im" | "bwl";
 
 export type KursKopf = Pick<Kurs, "id" | "titel" | "fach" | "farbe" | "klausur">;

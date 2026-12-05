@@ -5,17 +5,21 @@
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { erzeuge } from "../../../lib/lernen/generator";
   import { md, mdZeile } from "../../../lib/lernen/md";
-  import { loesungText, punkteVon, type Antwort } from "../../../lib/lernen/pruefen";
+  import { loesungText, punkteVon, stufeVon, type Antwort } from "../../../lib/lernen/pruefen";
   import { KURSE, type Frage, type KursId, type Lektion } from "../../../lib/lernen/typen";
   import { note } from "./note";
+  import { lies, merk } from "../../../lib/speicher";
   import { router } from "../../../lib/router.svelte";
   import { sitzung } from "../../../lib/organizer/sitzung.svelte";
   import { kursZiel } from "../../../lib/organizer/lernvorschlag";
 
-  let { kurs: kid }: { kurs: KursId } = $props();
+  // ziel: Kurztest zur Vorbereitung auf ein Zwischenziel (z. B. Bonustest) – Kapitel und Format kommen von dort
+  let { kurs: kid, ziel: zid = null }: { kurs: KursId; ziel?: string | null } = $props();
   const kopf = KURSE.find((k) => k.id === kid)!;
   const kurs = $derived(lernen.kurse[kid] ?? null);
-  type E = { lektion: Lektion; frage: Frage; schluessel: string | null; punkte: number; erreicht?: number };
+  // quelle: Lernstand-Schlüssel der Rechenaufgabe, aus der eine Auswahlfrage gebaut wurde (nur für die Reihenfolge – gewertet wird sie im Lernstand nicht)
+  type E = { lektion: Lektion; frage: Frage; schluessel: string | null; punkte: number; erreicht?: number; quelle?: string };
+  const zz = $derived(zid ? kurs?.ziele?.find((x) => x.id === zid) ?? null : null);
 
   let phase = $state<"start" | "laeuft" | "ende">("start");
   let liste = $state<E[]>([]), pos = $state(0), ende = $state(0), rest = $state(0), dauer = $state(0);
@@ -40,22 +44,57 @@
   }
   // Kurztest: nur Single-Choice-Fragen aus gewählten Kapiteln, je 0,5 Punkte – wie die Bonus-Tests in der Vorlesung
   let kurz = $state(false), kapWahl = $state<string[]>([]);
+  const kurzPunkte = $derived(zz?.test?.punkteJe ?? 0.5), kurzFragen = $derived(zz?.test?.fragen ?? 10), kurzMin = $derived(zz?.test?.minuten ?? 15);
+  let vorbelegt = false;
+  $effect(() => { if (zz && !vorbelegt) { vorbelegt = true; kapWahl = [...zz.kapitel]; } });
   const einfach = (f: Frage) => f.typ === "mc" && f.richtig.length === 1;   // genau eine richtige Antwort
-  const kurzPool = (ids: string[]) => kurs ? kurs.kapitel.filter((c) => ids.includes(c.id)).map((c) => c.lektionen.filter((l) => l.art !== "uebung").flatMap((l) => l.fragen.filter(einfach).map((f) => ({ lektion: l, frage: f, schluessel: lernen.key(kid, l.id, f.id), punkte: 0.5 } as E)))) : [];
+  // Rechenaufgaben als Auswahl aus vier Ergebnissen – so stellen die Tests sie: erst rechnen, dann ankreuzen.
+  // Falsche Ergebnisse liegen nah am richtigen (±10 %, halb, doppelt, Vorzeichen …), damit Schätzen nicht reicht.
+  function alsAuswahl(f: Extract<Frage, { typ: "zahl" }>): Frage | null {
+    const a = f.antwort;
+    if (!Number.isFinite(a)) return null;
+    const stellen = Math.min(4, (String(a).split(".")[1] ?? "").length), runde = (x: number) => Math.round(x * 10 ** stellen) / 10 ** stellen;
+    const tol = Math.max(f.toleranz ?? 0, 10 ** -stellen / 2);
+    const kandidaten = (a === 0 ? [1, -1, 2, 0.5, 10] : [a * 1.1, a * 0.9, a * 2, a / 2, -a, a + 1, a - 1, a * 1.5, a * 10, a / 10, a + 10 ** -stellen * 5]).map(runde).sort(() => Math.random() - 0.5);
+    const falsch: number[] = [];
+    for (const x of kandidaten) { if (falsch.length === 3) break; if (Math.abs(x - a) > tol * 2 && falsch.every((y) => Math.abs(y - x) > tol)) falsch.push(x); }
+    if (falsch.length < 3) return null;
+    const zeig = (x: number) => x.toLocaleString("de-DE", { minimumFractionDigits: stellen, maximumFractionDigits: stellen }) + (f.einheit ? (f.einheit === "%" ? " %" : " " + f.einheit) : "");
+    const alle = [a, ...falsch].sort((x, y) => x - y);
+    return { ...f, typ: "mc", stufe: stufeVon(f), optionen: alle.map(zeig), richtig: [alle.indexOf(a)] } as Frage;   // bleibt so schwer wie die Rechenaufgabe
+  }
+  const kurzPool = (ids: string[]) => kurs ? kurs.kapitel.filter((c) => ids.includes(c.id)).map((c) => c.lektionen.filter((l) => l.art !== "uebung").flatMap((l) => l.fragen.flatMap((f): E[] => {
+    if (einfach(f)) return [{ lektion: l, frage: f, schluessel: lernen.key(kid, l.id, f.id), punkte: kurzPunkte }];
+    if (f.typ === "zahl" && !f.material?.some((b) => b.t !== "text")) { const m = alsAuswahl(f); return m ? [{ lektion: l, frage: m, schluessel: null, quelle: lernen.key(kid, l.id, f.id), punkte: kurzPunkte }] : []; }
+    return [];
+  }))) : [];
   const kurzDa = $derived(kurzPool(kapWahl).reduce((n, t) => n + t.length, 0));
   function kurzZusammenstellen(anzahl: number) {
     // aus jedem gewählten Kapitel gleich viele; Unsicheres und Neues zuerst
-    const rang = (e: E) => { const st = e.schluessel ? lernen.stand[e.schluessel] : null; return !st ? 1 : st.box <= 1 || st.falsch > st.richtig ? 0 : 2 + st.box; };
+    const rang = (e: E) => { const st = e.schluessel || e.quelle ? lernen.stand[(e.schluessel ?? e.quelle)!] : null; return !st ? 1 : st.box <= 1 || st.falsch > st.richtig ? 0 : 2 + st.box; };
     const t = kurzPool(kapWahl).map((x) => x.sort(() => Math.random() - 0.5).sort((a, b) => rang(a) - rang(b)).reverse());
     const out: E[] = []; let i = 0;
     while (out.length < anzahl && t.some((x) => x.length)) { const x = t[i % t.length]; if (x.length) out.push(x.pop()!); i++; }
     return out.sort(() => Math.random() - 0.5);
   }
-  function starten(anzahl: number, min: number, alsKurztest = false) {
-    kurz = alsKurztest;
-    liste = alsKurztest ? kurzZusammenstellen(anzahl) : zusammenstellen(anzahl); pos = 0; phase = "laeuft"; beginn = Date.now(); ende = beginn + min * 60_000; rest = min * 60;
+  // Üben vor dem Kurztest: dieselbe Art Fragen, aber ohne Uhr, leichte zuerst, mit Rückmeldung, Hilfe und Erklärung nach jeder Frage.
+  // Zuerst kommen Fragen aus Lektionen, die schon gelesen sind – in der Reihenfolge des Einsteiger-Wegs.
+  let ueben = $state(false);
+  function uebenZusammenstellen(anzahl: number) {
+    const folge = (zz?.weg ?? []).flatMap((w) => w.schritte.map((x) => x.l)), platz = (e: E) => { const i = folge.indexOf(e.lektion.id); return i < 0 ? 999 : i; };
+    const alle = kurzPool(kapWahl).flat(), gelesen = alle.filter((e) => lernen.gelesen(kid, e.lektion.id));
+    const pool = (gelesen.length >= anzahl ? gelesen : alle).sort(() => Math.random() - 0.5);
+    // je Lektion höchstens drei, die leichtesten zuerst – so bleibt es gemischt und fängt einfach an
+    const jeLektion = new Map<string, number>();
+    return pool.sort((a, b) => stufeVon(a.frage) - stufeVon(b.frage) || platz(a) - platz(b))
+      .filter((e) => { const n = jeLektion.get(e.lektion.id) ?? 0; if (n >= 3) return false; jeLektion.set(e.lektion.id, n + 1); return true; })
+      .slice(0, anzahl).sort((a, b) => platz(a) - platz(b) || stufeVon(a.frage) - stufeVon(b.frage));
+  }
+  function starten(anzahl: number, min: number, alsKurztest = false, alsUeben = false) {
+    kurz = alsKurztest; ueben = alsUeben;
+    liste = alsUeben ? uebenZusammenstellen(anzahl) : alsKurztest ? kurzZusammenstellen(anzahl) : zusammenstellen(anzahl); pos = 0; phase = "laeuft"; beginn = Date.now(); ende = beginn + min * 60_000; rest = min * 60;
     besuch = sitzung.betreten(kursZiel(kid, "pruefung", alsKurztest ? "Kurztest" : "Prüfungssimulation", router.pfad));   // Lernzeit läuft mit, ohne Pausen-Unterbrechung
-    uhr = setInterval(() => { rest = Math.max(0, Math.round((ende - Date.now()) / 1000)); if (!rest) abschliessen(); }, 1000) as unknown as number;
+    if (!alsUeben) uhr = setInterval(() => { rest = Math.max(0, Math.round((ende - Date.now()) / 1000)); if (!rest) abschliessen(); }, 1000) as unknown as number;
   }
   let besuch = 0;
   $effect(() => () => { clearInterval(uhr); sitzung.verlassen(besuch); });
@@ -70,7 +109,11 @@
     if (phase !== "laeuft") return;
     clearInterval(uhr); phase = "ende"; dauer = Math.round((Date.now() - beginn) / 1000);
     sitzung.simulationEnde();
-    if (kurz) return;   // ein Kurztest ist keine ganze Simulation: keine Notenschätzung, die geplante Simulation bleibt offen
+    if (kurz) {   // ein Kurztest ist keine ganze Simulation: keine Notenschätzung, die geplante Simulation bleibt offen
+      // Ergebnis für die Vorbereitungsseite merken (auf diesem Gerät)
+      if (zid && !ueben) merk(`lern:kurz:${kid}:${zid}`, [...lies<{ t: string; r: number; n: number; s: number }[]>(`lern:kurz:${kid}:${zid}`, []), { t: new Date().toISOString(), r: liste.filter((e) => (e.erreicht ?? 0) >= e.punkte).length, n: liste.length, s: dauer }].slice(-20));
+      return;
+    }
     await lernen.laufSpeichern({ kurs: kid, punkte: Math.round(summe() * 10) / 10, max: max(), dauer_s: dauer, fehler: liste.filter((e) => (e.erreicht ?? 0) < e.punkte).map((e) => e.lektion.id) });
   }
   const summe = () => liste.reduce((n, e) => n + (e.erreicht ?? 0), 0);
@@ -79,11 +122,15 @@
 </script>
 
 <div class="pr" style="--f: {kopf.farbe}">
-  <a class="zurueck" href={"#/o/lernen/" + kid}><Icon name="left" size={15} />{kopf.titel}</a>
+  <a class="zurueck" href={zid ? `#/o/lernen/ziel/${kid}/${zid}` : "#/o/lernen/" + kid}><Icon name="left" size={15} />{zz ? zz.titel : kopf.titel}</a>
 
   {#if phase === "start"}
     <section class="start card">
       <span class="ic"><Icon name="target" size={26} /></span>
+      {#if zz}
+      <h1>Kurztest</h1>
+      <p class="muted">Wie im Test: eine Frage nach der anderen, kein Tipp, die Uhr läuft. Die Auswertung mit allen Lösungen kommt am Ende.</p>
+      {:else}
       <h1>Prüfungssimulation</h1>
       <p class="muted">Fragen aus allen Kapiteln, gemischt wie in der Klausur. Kein Tipp, keine Lösung zwischendurch – die Auswertung kommt am Ende, mit Notenschätzung und allen Lösungen.</p>
       {#if ohneAnkreuzen}<p class="muted"><b>Ohne Ankreuzaufgaben:</b> In dieser Klausur gibt es kein Multiple Choice. Die Simulation stellt deshalb nur Aufgaben zum Schreiben und Rechnen – Textantworten bewertest du am Ende selbst an der Musterlösung.</p>{/if}
@@ -96,16 +143,18 @@
           <button class="btn btn--primary org-primary" disabled={!kurs} onclick={() => starten(40, 90)}><b>Voll</b><small>40 Aufgaben · 90 Min.</small></button>
         {/if}
       </div>
+      {/if}
       {#if kurs && !ohneAnkreuzen}
         <div class="kurz">
-          <b>Kurztest: 10 Single-Choice-Fragen in 15 Minuten</b>
-          <span class="muted">Wie ein Bonus-Test in der Vorlesung: je richtige Antwort 0,5 Punkte. Wähle die Kapitel, um die es geht.</span>
+          <b>Kurztest: {kurzFragen} Single-Choice-Fragen in {kurzMin} Minuten</b>
+          <span class="muted">{#if zz}Vorbereitung auf „{zz.titel}“: die Kapitel sind schon gewählt. {/if}Wie ein Bonus-Test in der Vorlesung: je richtige Antwort {kurzPunkte.toLocaleString("de-DE")} Punkte. Rechenaufgaben kommen als Auswahl aus vier Ergebnissen – rechne auf Papier, dann wähle.{#if !zz} Wähle die Kapitel, um die es geht.{/if}</span>
           <div class="chips">
-            {#each kurs.kapitel as c (c.id)}{#if c.lektionen.some((l) => l.art !== "uebung" && l.fragen.some(einfach))}
+            {#each kurs.kapitel as c (c.id)}{#if c.lektionen.some((l) => l.art !== "uebung" && l.fragen.some((f) => einfach(f) || f.typ === "zahl"))}
               <button class:on={kapWahl.includes(c.id)} aria-pressed={kapWahl.includes(c.id)} onclick={() => (kapWahl = kapWahl.includes(c.id) ? kapWahl.filter((x) => x !== c.id) : [...kapWahl, c.id])}>{c.titel}</button>
             {/if}{/each}
           </div>
-          <button class="btn btn--primary org-primary" disabled={kurzDa < 10} onclick={() => starten(10, 15, true)}><Icon name="play" size={14} fill />{kapWahl.length ? (kurzDa < 10 ? "Zu wenige Fragen in dieser Auswahl" : "Kurztest starten") : "Erst Kapitel wählen"}</button>
+          <button class="btn btn--primary org-primary" disabled={kurzDa < kurzFragen} onclick={() => starten(kurzFragen, kurzMin, true)}><Icon name="play" size={14} fill />{kapWahl.length ? (kurzDa < kurzFragen ? "Zu wenige Fragen in dieser Auswahl" : "Kurztest starten") : "Erst Kapitel wählen"}</button>
+          <button class="btn" disabled={kurzDa < kurzFragen} onclick={() => starten(kurzFragen, kurzMin, true, true)} title="Dieselbe Art Fragen wie im Test – aber ohne Uhr, leichte zuerst, mit Hilfe und Erklärung nach jeder Frage"><Icon name="sparkles" size={14} />Erst üben: ohne Uhr, mit Erklärung</button>
         </div>
       {/if}
       {#if kurs}<details class="format" open={typeof innerWidth === "number" && innerWidth > 700}><summary>So läuft die echte Klausur</summary><div class="md">{@html md(kurs.format)}</div></details>{/if}
@@ -113,18 +162,22 @@
   {:else if phase === "laeuft" && liste[pos]}
     <div class="leiste">
       <span class="num zahl">Aufgabe {pos + 1} von {liste.length} · {liste[pos].punkte.toLocaleString("de-DE")} P.</span>
-      <span class="uhr num" class:knapp={rest < 300}><Icon name="clock" size={15} />{mmss(rest)}</span>
-      <button class="btn btn--s" onclick={abschliessen}>Abgeben</button>
+      {#if ueben}<span class="uhr num">ohne Uhr</span>{:else}<span class="uhr num" class:knapp={rest < 300}><Icon name="clock" size={15} />{mmss(rest)}</span>{/if}
+      <button class="btn btn--s" onclick={abschliessen}>{ueben ? "Beenden" : "Abgeben"}</button>
     </div>
     <div class="fort"><i style="width:{(pos / liste.length) * 100}%"></i></div>
-    <div class="karte card">{#key pos}<FrageKarte frage={liste[pos].frage} modus="pruefung" seed={pos + 3} onfertig={antwort} />{/key}</div>
+    <div class="karte card">{#key pos}{#if ueben}<FrageKarte frage={liste[pos].frage} seed={pos + 3} lektion={liste[pos].lektion} kurs={kid} onfertig={antwort} />{:else}<FrageKarte frage={liste[pos].frage} modus="pruefung" seed={pos + 3} onfertig={antwort} />{/if}{/key}</div>
   {:else if phase === "ende"}
     {@const q = summe() / max()}
     <section class="erg card">
       <span class="gross num">{Math.round(q * 100)} %</span>
-      {#if kurz}
+      {#if kurz && ueben}
+        <b>Übungsrunde: {liste.filter((e) => (e.erreicht ?? 0) >= e.punkte).length} von {liste.length} richtig</b>
+        <p class="muted">Sitzen die meisten? Dann mach den Kurztest mit Uhr. Wenn nicht: Lies die Lektionen zu den Fehlern unten und übe noch eine Runde – es kommen andere Fragen.</p>
+        <button class="btn" onclick={() => { phase = "start"; }}><Icon name="refresh" size={15} />Zurück zur Auswahl</button>
+      {:else if kurz}
         <b>{liste.filter((e) => (e.erreicht ?? 0) >= e.punkte).length} von {liste.length} richtig · {summe().toLocaleString("de-DE")} von {max().toLocaleString("de-DE")} Punkten · {mmss(dauer)} Min.</b>
-        <p class="muted">{liste.some((e) => e.erreicht == null) ? "Nicht alle Fragen beantwortet: Im echten Test lieber raten als leer lassen – falsche Antworten kosten nichts. " : ""}Arbeite die Fehler unten nach und mach den Kurztest danach noch einmal – es kommen andere Fragen.</p>
+        <p class="muted">{liste.some((e) => e.erreicht == null) ? "Nicht alle Fragen beantwortet: Im echten Test lieber raten als leer lassen – von einem Abzug für falsche Antworten steht in der Ankündigung nichts. " : ""}Arbeite die Fehler unten nach und mach den Kurztest danach noch einmal – es kommen andere Fragen.</p>
         <button class="btn" onclick={() => { phase = "start"; }}><Icon name="refresh" size={15} />Noch ein Kurztest</button>
       {:else}
       <b>{Math.round(summe() * 10) / 10} von {max()} Punkten · Note ≈ {note(q)} · {mmss(dauer)} Min.</b>
