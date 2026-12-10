@@ -12,8 +12,10 @@ const cache = new WeakMap<Kurs, Vokabel[]>();
 export function vokabelnVon(k: Kurs): Vokabel[] {
   let v = cache.get(k); if (v) return v;
   const lek = new Map(k.kapitel.flatMap((c) => c.lektionen.map((l) => [l.id, { titel: l.titel, kapitel: c.titel }] as const)));
+  // Kernideen (stehen vorn im Kurs) ergänzen nur Begriffe, die keine andere Lektion schon erklärt
+  const alle = k.kapitel.flatMap((c) => c.lektionen), reihe = [...alle.filter((l) => l.art !== "kern"), ...alle.filter((l) => l.art === "kern")];
   const roh: { b: string; e: string; l: string }[] = k.vokabeln?.length ? k.vokabeln
-    : k.kapitel.flatMap((c) => c.lektionen.flatMap((l) => l.inhalt.flatMap((b) => (b.t === "begriffe" ? b.liste.map(([t, e]) => ({ b: t, e, l: l.id })) : []))));
+    : reihe.flatMap((l) => l.inhalt.flatMap((b) => (b.t === "begriffe" ? b.liste.map(([t, e]) => ({ b: t, e, l: l.id })) : [])));
   const gesehen = new Set<string>(); v = [];
   for (const r of roh) {
     const s = slug(r.b); if (gesehen.has(s) || !r.b.trim() || !r.e.trim()) continue; gesehen.add(s);

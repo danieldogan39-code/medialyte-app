@@ -52,7 +52,7 @@ export function vorschlaege(): Vorschlag[] {
     const kurse = KURSE.map((k) => ({ k, kurs: lernen.kurse[k.id] })).filter((x) => x.kurs && Date.parse(lernen.klausur(x.k)) > n).sort((a, b) => lernen.klausur(a.k).localeCompare(lernen.klausur(b.k)));
     for (const { k, kurs } of kurse) {
       const l = lernen.naechste(kurs!); if (!l || out.some((v) => v.ziel.kurs === k.id && v.ziel.lektion === l.id)) continue;
-      out.push({ id: "l" + k.id, ziel: lektionsZiel(k.id, l), kopf: `Nächste Lektion · ${k.titel}`, titel: l.titel, unter: `${l.dauer_min} Min. lesen`, farbe: k.farbe, icon: "buch" });
+      out.push({ id: "l" + k.id, ziel: lektionsZiel(k.id, l), kopf: `${l.art === "kern" ? "Nächste Kernidee" : "Nächste Lektion"} · ${k.titel}`, titel: l.titel, unter: `${l.dauer_min} Min. lesen`, farbe: k.farbe, icon: l.art === "kern" ? "key" : "buch" });
       if (out.length >= (fehler ? 4 : 3)) break;
     }
   }

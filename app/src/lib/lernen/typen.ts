@@ -104,7 +104,10 @@ export type Lektion = {
   generatoren?: Generator[];
   /** „lerncheck“: Selbstkontrolle am Kapitelende mit den Kontrollfragen aus dem Skript */
   /** „uebung“: Original-Übung aus der Vorlesung zum Selbst-Durchrechnen – freiwillig, kommt nicht automatisch in den Lernplan */
-  art?: "lerncheck" | "uebung";
+  /** „kern“: Kernidee (80/20) aus der Zusatzdatei – kommt vor allem anderen, zählt aber nicht noch einmal zum Klausurgewicht */
+  art?: "lerncheck" | "uebung" | "kern";
+  /** nur bei Kernideen (art „kern“) */
+  kern?: KernInfo;
   /** markierte Folien im Seitenbereich der Lektion, z. B. { stern: [19, 21, 22], gelb: [25] } */
   marken?: Partial<Record<Marke, number[]>>;
   /** Klausurteile, zu denen die Lektion gehört: wie schwer die ganze Lektion in diesem Teil wiegt (im Verhältnis zu den anderen Lektionen des Teils).
@@ -115,6 +118,17 @@ export type Lektion = {
   /** Lektionen, die vorher dran sein sollten (für den Notfallplan). Fehlt die Angabe, gilt die Lektion davor im selben Kapitel; [] = baut auf nichts auf */
   vor?: string[];
 };
+/** Kernidee (80/20): kurz = die Idee in einem Satz, schliesst = welche Klausuraufgaben sie aufschließt, punkte = Klausurpunkte (von 100), die daran hängen,
+ *  bereich = Skriptseiten [von, bis], die sie verdichtet (darüber findet die App die Lektionen zum Vertiefen) */
+export type KernInfo = { kurz: Md; schliesst: Md; punkte?: number; bereich?: [number, number][] };
+/** Klausurkarte der Kernideen: ein Teil der Klausur mit seinen Punkten und den Kernideen, die ihn aufschließen */
+export type KernKarte = { titel: string; punkte: number; ideen: string[]; text?: Md };
+/** Kernideen eines Fachs (Sparte „Kernideen (80/20)“): Einleitung, Klausurkarte und die Kernideen in Lernreihenfolge */
+export type KernPaket = { titel?: string; text: Md; karte?: KernKarte[]; lektionen: Lektion[] };
+/** Zusatz zu einem Kurs (zusatz.ts): Kernideen vorn, weitere Kapitel (z. B. eine Übungsklausur) hinten, Fachwörter und Marken-Legenden dazu */
+export type ZusatzKurs = { kern?: KernPaket; kapitel?: Kapitel[]; glossar?: Fachwort[]; marken?: Partial<Record<Marke, MarkenInfo>> };
+/** Zusatzdatei im eigenen Speicher (organizer/<user>/lernen/kernideen.json) – ergänzt die Kursdateien, ohne sie zu ändern */
+export type Zusatz = { stand: string; quelle?: string; kurse: Partial<Record<KursId, ZusatzKurs>> };
 export type Kapitel = { id: string; titel: string; lektionen: Lektion[] };
 export type Kurs = {
   id: KursId;
@@ -143,6 +157,8 @@ export type Kurs = {
   /** Zwischenziele vor der Klausur, die Punkte bringen (z. B. ein Bonustest): Tag, Punkte, betroffene Kapitel */
   ziele?: Zwischenziel[];
   kapitel: Kapitel[];
+  /** Kernideen aus der Zusatzdatei (setzt zusatz.ts beim Einmischen): kapitel = ID des Kernideen-Kapitels, weitere = angehängte Kapitel (z. B. Übungsklausur) */
+  kern?: { titel: string; text: Md; karte: KernKarte[]; kapitel: string; weitere: string[] };
 };
 /** Teil der Klausur mit seinem Gewicht in Punkten (alle Teile zusammen = die ganze Klausur) */
 export type Klausurteil = { id: string; titel: string; punkte: number; text?: Md };

@@ -1,0 +1,32 @@
+# Lerninhalte in die App einspielen (Lernbereich, z. B. die Kernideen 80/20).
+# Claude legt sie verschlüsselt in eingang-lernen/ ab (tools/lernen/verschluesseln.py, das Repository ist öffentlich).
+# Nach dem Push auf main entschlüsselt dieser Ablauf sie und legt sie in den privaten Speicher jedes Kontos, das schon
+# Lerninhalte hat (organizer/<konto>/lernen/<name>.json). Im Log stehen nur Anzahlen.
+name: Lerninhalte einspielen
+
+on:
+  push:
+    branches: [main]
+    paths: ["eingang-lernen/**", "tools/lernen/**", ".github/workflows/lerninhalte.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: lerninhalte
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_REF: bddogrluopqgeqvqzqmy
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
+jobs:
+  einspielen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q cryptography
+      - name: Entschlüsseln, prüfen, in den Speicher legen
+        run: python3 tools/lernen/einspielen.py

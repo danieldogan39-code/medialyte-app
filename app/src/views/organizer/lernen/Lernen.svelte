@@ -1,6 +1,6 @@
 <script lang="ts">
   // Lernbereich: Übersicht → Kurs (Lernpfad) → Lektion (Erklärung) → Abfrage / Prüfungssimulation
-  // dazu: Vokabeln, Fehlerheft, mündliche Abfrage, Formelblatt und Notfallplan
+  // dazu: Kernideen (80/20), Vokabeln, Fehlerheft, mündliche Abfrage, Formelblatt und Notfallplan
   import "katex/dist/katex.min.css";
   import { router } from "../../../lib/router.svelte";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
@@ -16,6 +16,7 @@
   import Muendlich from "./Muendlich.svelte";
   import Formelblatt from "./Formelblatt.svelte";
   import Notfallplan from "./Notfallplan.svelte";
+  import Kernideen from "./Kernideen.svelte";
   import { lies } from "../../../lib/speicher";
 
   $effect(() => { lernen.laden(); lernen.alleLaden(); });
@@ -37,6 +38,8 @@
   {#key formelKurs(t[1])}<Formelblatt kurs={formelKurs(t[1])} />{/key}
 {:else if t[0] === "notfall"}
   <Notfallplan />
+{:else if t[0] === "kernideen"}
+  {#key t[1] ?? ""}<Kernideen kurs={istKurs(t[1]) ? t[1] : null} />{/key}
 {:else if t[0] === "pruefung" && istKurs(t[1])}
   {#key t.join("/")}<Pruefung kurs={t[1]} ziel={t[2] === "kurz" ? t[3] ?? null : null} />{/key}
 {:else if t[0] === "ziel" && istKurs(t[1]) && t[2]}

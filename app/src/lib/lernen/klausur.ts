@@ -27,8 +27,8 @@ export function teileVon(k: Kurs): TeilInfo {
   if (k.teile?.length) {
     i = { teile: k.teile, sicher: k.teileSicher !== false, quelle: k.teileQuelle ?? "", summe: k.teile.reduce((n, t) => n + t.punkte, 0) };
   } else {
-    // Schätzung: jedes Kapitel so schwer, wie es Fragen hat (freiwillige Übungen zählen nicht doppelt)
-    const kap = k.kapitel.map((c) => ({ c, n: c.lektionen.filter((l) => l.art !== "uebung").reduce((n, l) => n + l.fragen.length, 0) })).filter((x) => x.n > 0);
+    // Schätzung: jedes Kapitel so schwer, wie es Fragen hat (freiwillige Übungen und Kernideen zählen nicht doppelt – ihr Stoff steckt in den anderen Kapiteln)
+    const kap = k.kapitel.map((c) => ({ c, n: c.lektionen.filter((l) => l.art !== "uebung" && l.art !== "kern").reduce((n, l) => n + l.fragen.length, 0) })).filter((x) => x.n > 0);
     const alle = kap.reduce((n, x) => n + x.n, 0) || 1;
     i = { teile: kap.map((x) => ({ id: x.c.id, titel: kapTitel(x.c.titel), punkte: Math.round((x.n / alle) * 1000) / 10 })), sicher: false, summe: 100,
       quelle: "Geschätzt nach dem Stoffumfang der Kapitel – der Punkteaufbau der Klausur ist für dieses Fach noch nicht hinterlegt." };
@@ -45,6 +45,8 @@ export function gewichte(k: Kurs): Gewicht[] {
   const info = teileVon(k), ids = new Set(info.teile.map((t) => t.id)), eigen = !!k.teile?.length;
   const roh: Omit<Gewicht, "punkte">[] = [];
   for (const c of k.kapitel) for (const l of c.lektionen) {
+    // Kernideen verdichten Stoff, der in den anderen Lektionen schon zählt – sie zählen nie noch einmal (sonst doppelt)
+    if (l.art === "kern") continue;
     if (!eigen) {
       // ohne hinterlegten Aufbau gehört die Lektion zu ihrem Kapitel, jede Frage zählt gleich; freiwillige Übungen zählen nicht doppelt
       if (ids.has(c.id) && l.art !== "uebung") for (const f of l.fragen) roh.push({ l, f, schluessel: `${k.id}/${l.id}/${f.id}`, teil: c.id, w: 1 });

@@ -16,6 +16,7 @@
   import { istMuendlich } from "../../../lib/lernen/muendlich";
   import { formelZahl, merkeZahl } from "../../../lib/lernen/formeln";
   import { lies, merk } from "../../../lib/speicher";
+  import { kernStand } from "../../../lib/lernen/zusatz";
 
   let { kurs: id }: { kurs: KursId } = $props();
   const kopf = KURSE.find((k) => k.id === id)!;
@@ -41,6 +42,8 @@
   const alle = () => (auf = merk(`lern:kap:${id}`, alleAuf ? [] : kurs!.kapitel.map((c) => c.id)));
   const mz = $derived(kurs ? markenZahlen(kurs) : null);
   const praxis = $derived(kurs ? kurs.kapitel.reduce((n, c) => n + c.lektionen.reduce((m, l) => m + l.fragen.filter(istPraxis).length, 0), 0) : 0);
+  // Kernideen (80/20) aus der Zusatzdatei: stehen als erstes Kapitel im Lernpfad und haben eine eigene Seite
+  const kern = $derived(kurs?.kern ? kernStand(kurs, lernen.stand) : null);
 </script>
 
 <a class="zurueck" href="#/o/lernen"><Icon name="left" size={15} />Lernen</a>
@@ -67,6 +70,7 @@
 
 {#if kurs}
   <nav class="werkzeuge" style="--f: {kopf.farbe}" aria-label="Üben in diesem Fach">
+    {#if kern?.ideen.length}<a class="kern" href={`#/o/lernen/kernideen/${id}`} title="Die etwa 20 % des Stoffs, die etwa 80 % der Klausurpunkte aufschließen – mit Klausurkarte"><Icon name="key" size={17} /><span><b>Kernideen (80/20)</b><small>{kern.sitzen} von {kern.ideen.length} sitzen</small></span></a>{/if}
     {#if praxis}<a href={`#/o/lernen/abfrage/praxis/${id}`} title="Nur Aufgaben zum Selbermachen: rechnen, buchen, Tabellen ausfüllen"><Icon name="stift" size={17} /><span><b>Praxis</b><small>{praxis} Aufgaben zum Selbermachen</small></span></a>{/if}
     {#if mdl}<a href={`#/o/lernen/muendlich/${id}`} title="Frage lesen, laut erklären, mit der Musterlösung abgleichen"><Icon name="mikro" size={17} /><span><b>Mündlich</b><small>{mdl} Fragen laut erklären</small></span></a>{/if}
     <a class:an={fehler > 0} href={`#/o/lernen/fehler/${id}`} title="Alles, was du falsch oder nur mit Hilfe beantwortet hast – mit Lösung und Erklärung"><Icon name="heft" size={17} /><span><b>Fehlerheft</b><small>{fehler ? `${fehler} offen` : "keine offenen Fehler"}</small></span></a>
@@ -143,7 +147,7 @@
       {@const da = offen.includes(c.id)}
       <section class="kap" class:zu={!da}>
         <button class="kap__k" aria-expanded={da} onclick={() => klapp(c.id)}>
-          <span class="kap__nr num">{#if kapNr(c.titel)}{kapNr(c.titel)![1]}{:else}<Icon name="star" size={15} />{/if}</span>
+          <span class="kap__nr num" class:kern={c.id === kurs.kern?.kapitel}>{#if c.id === kurs.kern?.kapitel}<Icon name="key" size={15} />{:else if kapNr(c.titel)}{kapNr(c.titel)![1]}{:else}<Icon name="star" size={15} />{/if}</span>
           <span class="kap__t"><h2>{kapNr(c.titel)?.[2] ?? c.titel}</h2><small>{gel} von {c.lektionen.length} gelesen · {c.lektionen.reduce((n, l) => n + l.dauer_min, 0)} Min.{c.lektionen.some((l) => l.id === nx?.id) ? " · hier geht es weiter" : ""}</small></span>
           <span class="kap__w num">{Math.round(cw * 100)} %</span><Icon name="down" size={15} />
         </button>
@@ -156,7 +160,7 @@
             <li class:fertig={g && w >= 0.75} class:halb={g && w < 0.75} class:dran={l.id === nx?.id}>
               <a href={`#/o/lernen/${id}/${l.id}`}>
                 <span class="knoten">{#if g && w >= 0.75}<Icon name="check" size={14} />{:else if g}<i style="--w:{w}"></i>{/if}</span>
-                <span class="lt"><b>{#if l.art === "lerncheck"}<em class="lc">Lerncheck</em>{:else if l.art === "uebung"}<em class="lc">Übung</em>{/if}{l.titel}</b><small>{l.dauer_min} Min. · {l.fragen.length} Fragen{l.generatoren?.length ? " · Rechentraining" : ""}{p?.geplant && !g ? ` · geplant ${tagKurz(p.geplant)}, ${uhr(p.geplant)}` : p?.spaeter && !g ? " · wenn Zeit bleibt" : ""}{#if l.marken?.stern?.length && kurs.marken?.stern} · <em class="st" title="Sternfolien in dieser Lektion">★ {l.marken.stern.length}</em>{/if}{#if kurs.marken && wichtigIn(l).length}<span class="lw-m"><Marke marke={wichtigIn(l)} legende={kurs.marken} /></span>{/if}</small></span>
+                <span class="lt"><b>{#if l.art === "lerncheck"}<em class="lc">Lerncheck</em>{:else if l.art === "uebung"}<em class="lc">Übung</em>{:else if l.art === "kern"}<em class="lc kern">Kernidee</em>{/if}{l.titel}</b><small>{l.dauer_min} Min. · {l.fragen.length} Fragen{l.generatoren?.length ? " · Rechentraining" : ""}{p?.geplant && !g ? ` · geplant ${tagKurz(p.geplant)}, ${uhr(p.geplant)}` : p?.spaeter && !g ? " · wenn Zeit bleibt" : ""}{#if l.marken?.stern?.length && kurs.marken?.stern} · <em class="st" title="Sternfolien in dieser Lektion">★ {l.marken.stern.length}</em>{/if}{#if kurs.marken && wichtigIn(l).length}<span class="lw-m"><Marke marke={wichtigIn(l)} legende={kurs.marken} /></span>{/if}</small></span>
                 <span class="lw num">{g ? Math.round(w * 100) + " %" : "neu"}</span>
               </a>
             </li>
@@ -187,6 +191,8 @@
   .werkzeuge small { color: var(--steel); font-size: .74rem; white-space: nowrap; }
   .werkzeuge a.an { border-color: rgba(242, 122, 106, .5); background: rgba(242, 122, 106, .08); }
   .werkzeuge a.an > :global(svg) { color: #F49A8C; }
+  .werkzeuge a.kern { border-color: rgba(255, 134, 181, .45); background: rgba(255, 134, 181, .08); }
+  .werkzeuge a.kern > :global(svg) { color: #FF86B5; }
   @media (hover: hover) and (pointer: fine) { .werkzeuge a:hover { border-color: var(--line-2); } }
   @media (min-width: 901px) { .werkzeuge { margin-inline: 0; padding-inline: 0; flex-wrap: wrap; overflow: visible; } }
   .unterlagen { position: relative; }
@@ -273,4 +279,6 @@
   @media (max-width: 560px) { .kh { flex-direction: column; align-items: flex-start; } h1 { font-size: 1.35rem; } }
   .lc { display: inline-block; margin-right: 8px; padding: 2px 8px; border-radius: 999px; font-style: normal; font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; vertical-align: 2px;
     color: #9BE7C4; background: rgba(76, 195, 138, .14); border: 1px solid rgba(76, 195, 138, .35); }
+  .lc.kern { color: #FFB3D1; background: rgba(255, 134, 181, .13); border-color: rgba(255, 134, 181, .38); }
+  .kap__nr.kern { background: rgba(255, 134, 181, .2); color: #FF86B5; }
 </style>
