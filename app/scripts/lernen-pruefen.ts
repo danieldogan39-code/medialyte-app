@@ -1,11 +1,14 @@
 // Prüft alle Lerninhalte auf Fehler: IDs, Antworten, Buchungssätze, Formeln (KaTeX), Grafiken, Rechengeneratoren.
 // Aufruf: cd app && npx --yes tsx scripts/lernen-pruefen.ts <ordner mit kurs.json-Dateien> [kurs]
+// Liegt im Ordner eine kernideen.json (Zusatz mit Kernideen, siehe src/lib/lernen/zusatz.ts), wird sie wie in der App in jeden Kurs
+// eingemischt und mitgeprüft – auch für ein Fach ohne eigene Kursdatei.
 import katex from "katex";
 import { readFileSync, existsSync } from "node:fs";
 import { funktion, parse } from "../src/lib/lernen/ausdruck";
 import { erzeuge } from "../src/lib/lernen/generator";
-import type { Baustein, Frage, Grafik, Kurs } from "../src/lib/lernen/typen";
+import type { Baustein, Frage, Grafik, Kurs, KursId, Zusatz, ZusatzKurs } from "../src/lib/lernen/typen";
 import { bewerten, loesungText, zahlLesen } from "../src/lib/lernen/pruefen";
+import { kernideen, leererKurs, mitZusatz, zusatzLesen } from "../src/lib/lernen/zusatz";
 
 const ordner = process.argv[2] ?? "."; const nur = process.argv[3];
 const fehler: string[] = [], warnungen: string[] = [];
@@ -167,13 +170,63 @@ function frage(o: string, f: Frage, generiert = false) {
   loesungText(f);
 }
 
+/** Regeln für den Zusatz eines Kurses (Kernideen und weitere Kapitel) – roh: der Kurs aus seiner Datei, k: mit eingemischtem Zusatz */
+function zusatzRegeln(id: string, roh: Kurs, k: Kurs, z: ZusatzKurs) {
+  const da = new Set(roh.kapitel.flatMap((c) => c.lektionen.map((l) => l.id)));
+  // gleiche Lektions-ID wie im Kurs: die App ließe die Lektion des Zusatzes weg (der Lernstand hängt an der ID)
+  for (const l of [...(z.kern?.lektionen ?? []), ...(z.kapitel ?? []).flatMap((c) => c.lektionen)]) if (da.has(l.id)) F(`${id}/zusatz/${l.id}`, "Lektions-ID gibt es im Kurs schon – die Lektion des Zusatzes fiele weg");
+  for (const c of z.kapitel ?? []) if (roh.kapitel.some((x) => x.id === c.id)) W(`${id}/zusatz/${c.id}`, "Kapitel-ID gibt es im Kurs schon – das Kapitel bekommt eine andere ID");
+  if (!z.kern) return;
+  const o = `${id}/kern`;
+  if (!z.kern.text?.trim()) F(o, "Einleitung (text) fehlt"); else formeln(o + "/text", z.kern.text);
+  if (z.kern.titel !== undefined && !z.kern.titel.trim()) F(o, "Titel leer");
+  if (!z.kern.lektionen.length) F(o, "keine Kernideen");
+  for (const l of z.kern.lektionen) {
+    const ol = `${o}/${l.id}`;
+    if (l.art === undefined) W(ol, "art fehlt – wird als „kern“ eingemischt");
+    else if (l.art !== "kern") F(ol, `art ist „${l.art}“ – Kernideen haben art „kern“`);
+    const ki = l.kern;
+    if (!ki || typeof ki !== "object") { F(ol, "Angaben zur Kernidee (kern) fehlen"); continue; }
+    if (typeof ki.kurz !== "string" || !ki.kurz.trim()) F(ol + "/kern.kurz", "fehlt"); else formeln(ol + "/kern.kurz", ki.kurz);
+    if (typeof ki.schliesst !== "string" || !ki.schliesst.trim()) F(ol + "/kern.schliesst", "fehlt"); else formeln(ol + "/kern.schliesst", ki.schliesst);
+    if (ki.punkte !== undefined && !(typeof ki.punkte === "number" && ki.punkte >= 0 && ki.punkte <= 100)) F(ol + "/kern.punkte", "muss eine Zahl von 0 bis 100 sein");
+    if (ki.bereich !== undefined && (!Array.isArray(ki.bereich) || ki.bereich.some((b) => !Array.isArray(b) || b.length !== 2 || !b.every((x) => Number.isInteger(x) && x > 0) || b[0] > b[1])))
+      F(ol + "/kern.bereich", "muss eine Liste von [von, bis] (ganze Seitenzahlen, von ≤ bis) sein");
+  }
+  // Klausurkarte: jede Kernidee, auf die sie zeigt, muss es geben (eingemischt, also nicht wegen gleicher ID weggefallen)
+  const ideen = new Set(kernideen(k).map((l) => l.id));
+  let summe = 0, mit = 0;
+  for (const [i, e] of (z.kern.karte ?? []).entries()) {
+    const oe = `${o}/karte[${i}]`;
+    if (!e.titel?.trim()) F(oe, "Titel fehlt"); else formeln(oe, e.titel);
+    if (!(e.punkte > 0)) F(oe, "Punkte müssen größer als 0 sein");
+    formeln(oe, e.text);
+    for (const x of e.ideen) if (!ideen.has(x)) F(oe, `Kernidee ${x} gibt es nicht`);
+    summe += e.punkte || 0; if (e.ideen.length) mit += e.punkte || 0;
+  }
+  if (summe && Math.abs(summe - 100) > 0.01) W(o + "/karte", `Punkte zusammen ${summe} (erwartet 100)`);
+  console.log(`${id}: ${ideen.size} Kernideen${summe ? `, Klausurkarte ${mit} von ${summe} Punkten mit Kernideen` : ""}${k.kern?.weitere.length ? `, ${k.kern.weitere.length} weitere Kapitel` : ""}`);
+}
+
+// Zusatzdatei mit Kernideen (optional)
+let zusatz: Zusatz | null = null;
+if (existsSync(`${ordner}/kernideen.json`)) {
+  try { zusatz = zusatzLesen(JSON.parse(readFileSync(`${ordner}/kernideen.json`, "utf8"))); }
+  catch (e: any) { F("kernideen.json", e.message); }
+}
+
 const kurse = ["mathe", "rewe", "im", "bwl"].filter((k) => !nur || k === nur);
 for (const id of kurse) {
-  const datei = `${ordner}/${id}.json`;
-  if (!existsSync(datei)) { console.log(`${id}: (keine Datei)`); continue; }
-  const k: Kurs = JSON.parse(readFileSync(datei, "utf8"));
-  if (!k.stand) F(id, "stand fehlt");
-  if (k.id !== id) F(id, `id ist „${k.id}“`);
+  const datei = `${ordner}/${id}.json`, z = zusatz?.kurse[id as KursId];
+  if (!existsSync(datei) && !z) { console.log(`${id}: (keine Datei)`); continue; }
+  // ohne Kursdatei: nur den Zusatz prüfen (Platzhalterkurs aus der Kursliste)
+  const eigen = existsSync(datei), roh: Kurs = eigen ? JSON.parse(readFileSync(datei, "utf8")) : leererKurs(id as KursId);
+  const k: Kurs = z ? mitZusatz(roh, z, zusatz!.stand) : roh;
+  if (eigen) {
+    if (!k.stand) F(id, "stand fehlt");
+    if (k.id !== id) F(id, `id ist „${k.id}“`);
+  }
+  if (z) zusatzRegeln(id, roh, k, z);
   formeln(id + "/format", k.format);
   // Skript-Markierungen: jede verwendete Markierung braucht einen Eintrag in der Legende des Kurses
   const MARKEN = ["stern", "gelb", "orange", "grau", "exkurs", "uebersicht", "altklausur", "unterricht", "probeklausur"];

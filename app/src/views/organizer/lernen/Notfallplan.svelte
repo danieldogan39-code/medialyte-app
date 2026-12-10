@@ -13,6 +13,7 @@
   import { org } from "../../../lib/organizer/org.svelte";
   import { daten } from "../../../lib/daten.svelte";
   import { countdown, dauer, dm, tageBis, tagKey, wt } from "../../../lib/organizer/zeit";
+  import { kernStand } from "../../../lib/lernen/zusatz";
 
   const nf = $derived(lernen.notfall), an = $derived(sitzung.einst.notfall);
   const kurse = $derived(nf ? [...nf.kurse].sort((a, b) => a.klausur - b.klausur) : []);
@@ -64,6 +65,9 @@
   const summe = (l: NotEintrag[]) => ({ p: l.reduce((n, e) => n + e.punkte, 0), min: l.reduce((n, e) => n + e.min, 0) });
   // Stoff, der in keinem Fach mehr in die Zeit passt
   const liegen = $derived(nf ? nf.kurse.reduce((n, k) => n + k.spaeter.length, 0) : 0);
+  // 80/20: Die Kernideen jedes Fachs kommen immer zuerst (Schritt 1) – der Notfallplan ordnet danach den Rest (Schritt 2)
+  const kern = $derived(kurse.filter((k) => k.kurs.kern).map((k) => ({ k, st: kernStand(k.kurs, lernen.stand) })).filter((x) => x.st.ideen.length));
+  const istKern = (e: NotEintrag) => e.l.art === "kern";
 </script>
 
 <div class="np">
@@ -81,6 +85,21 @@
       {/if}
     </div>
   </header>
+
+  {#if nf && kern.length}
+    <section class="kern card">
+      <div class="k-kopf"><span class="k-nr num">1</span><span class="k-t"><b>Schritt 1: Kernideen zuerst</b><small>Die etwa 20 % des Stoffs, die etwa 80 % der Punkte aufschließen. Sie stehen in jedem Fach ganz vorn – vor allem, was unten folgt.</small></span></div>
+      <div class="k-faecher">
+        {#each kern as x (x.k.kid)}
+          <a href={`#/o/lernen/kernideen/${x.k.kid}`} style="--f: {x.k.kopf.farbe}" class:ok={x.st.sitzen === x.st.ideen.length}>
+            <small>{kuerzel(x.k.kid)}</small><b class="num">{x.st.sitzen}/{x.st.ideen.length}</b><span>sitzen</span>
+          </a>
+        {/each}
+        <a class="k-alle" href="#/o/lernen/kernideen">Zu den Kernideen<Icon name="right" size={14} /></a>
+      </div>
+    </section>
+    <div class="schritt2"><span class="k-nr num">2</span><b>Schritt 2: der Rest nach Punkten je Lernstunde</b></div>
+  {/if}
 
   {#if nf}
     <div class="zahlen">
@@ -128,6 +147,7 @@
 
     <details class="regel">
       <summary><Icon name="info" size={14} />So rechnet der Notfallplan<Icon name="down" size={14} /></summary>
+      {#if kern.length}<p><b>Vorweg: die Kernideen.</b> Sie kommen in jedem Fach zuerst, egal wie viele Punkte je Stunde sie bringen. Eigene Punkte zählen sie nicht – die stecken in den Lektionen, die sie verdichten –, ihre Zeit geht aber von der Lernzeit ab.</p>{/if}
       <p>An jeder Lektion hängen Klausurpunkte, die du noch nicht sicher hast. Geteilt durch die Zeit für einen Durchgang (lesen und einmal abfragen) ergibt das ihre Punkte je Stunde. Was eine Lektion voraussetzt, kommt mit.</p>
       <ol>
         <li><b>Über die Bestehensgrenze.</b> Jedes Fach, das unter {Math.round(BESTEHEN * 100)} % liegt, bekommt die Lektionen mit den meisten Punkten je Stunde, bis es die Grenze erreicht – zuerst das Fach, das dafür am wenigsten Zeit braucht. So bestehen mit der vorhandenen Zeit möglichst viele Fächer.</li>
@@ -179,10 +199,10 @@
           <div class="liste-k"><b>Das zuerst</b><span class="num">{k.zuerst.length} {k.zuerst.length === 1 ? "Lektion" : "Lektionen"} · {std(z.min)} · {pkt(z.p)} P. offen</span></div>
           <ol class="liste">
             {#each zeig as e, i (e.l.id)}
-              <li class:vorgezogen={e.stufe === 0}><a href={link(k, e)}>
+              <li class:vorgezogen={e.stufe === 0} class:kernidee={istKern(e)}><a href={link(k, e)}>
                 <span class="nr num">{i + 1}</span>
-                <span class="lt"><b>{@html mdZeile(e.l.titel)}</b><small>{#if e.stufe === 0}<em>vorgezogen</em>{/if}{e.teil || kapTitel(e.kapitel)} · {e.gelesen ? `nur noch ${e.fragenOffen} ${e.fragenOffen === 1 ? "Frage" : "Fragen"} abfragen` : "neu"}{#if k.kurs.marken && wichtigIn(e.l).length}<span class="lw-m"><Marke marke={wichtigIn(e.l)} legende={k.kurs.marken} /></span>{/if}</small></span>
-                <span class="lz num"><b>{e.punkte >= 0.05 ? `${pkt(e.punkte)} P.` : "Grundlage"}</b><small>{dauer(e.min)}</small></span>
+                <span class="lt"><b>{@html mdZeile(e.l.titel)}</b><small>{#if istKern(e)}<em class="ke">Kernidee</em>{:else if e.stufe === 0}<em>vorgezogen</em>{/if}{istKern(e) ? "Schritt 1" : e.teil || kapTitel(e.kapitel)} · {e.gelesen ? `nur noch ${e.fragenOffen} ${e.fragenOffen === 1 ? "Frage" : "Fragen"} abfragen` : "neu"}{#if k.kurs.marken && wichtigIn(e.l).length}<span class="lw-m"><Marke marke={wichtigIn(e.l)} legende={k.kurs.marken} /></span>{/if}</small></span>
+                <span class="lz num"><b title={istKern(e) ? "Klausurpunkte, die diese Kernidee aufschließt – sie zählen bei den Lektionen dahinter" : undefined}>{e.punkte >= 0.05 ? `${pkt(e.punkte)} P.` : istKern(e) ? (e.l.kern?.punkte ? `≈ ${pkt(e.l.kern.punkte)} P.` : "Kernidee") : "Grundlage"}</b><small>{dauer(e.min)}</small></span>
               </a></li>
             {/each}
           </ol>
@@ -198,7 +218,7 @@
               {#each [...k.spaeter].sort((a, b) => b.dichte - a.dichte) as e (e.l.id)}
                 <li><a href={link(k, e)}>
                   <span class="lt"><b>{@html mdZeile(e.l.titel)}</b><small>{e.teil || kapTitel(e.kapitel)}{e.gelesen ? " · schon gelesen" : ""}{#if k.kurs.marken && wichtigIn(e.l).length}<span class="lw-m"><Marke marke={wichtigIn(e.l)} legende={k.kurs.marken} /></span>{/if}</small></span>
-                  <span class="lz num"><b>{pkt(e.punkte)} P.</b><small>{dauer(e.min)}</small></span>
+                  <span class="lz num"><b>{istKern(e) ? "Kernidee" : `${pkt(e.punkte)} P.`}</b><small>{dauer(e.min)}</small></span>
                 </a></li>
               {/each}
             </ol>
@@ -208,9 +228,10 @@
 
         <details class="vorziehen">
           <summary><Icon name="star" size={13} />Kapitel vorziehen{#if k.kurs.kapitel.some((c) => vor(k.kid, c.id))}<span class="num">{k.kurs.kapitel.filter((c) => vor(k.kid, c.id)).length} vorgezogen</span>{/if}<Icon name="down" size={14} /></summary>
+          <!-- die Kernideen stehen ohnehin vorn: kein eigener Schalter -->
           <p>Ein vorgezogenes Kapitel kommt als Erstes dran, egal wie viele Punkte es bringt – zum Beispiel, weil der Dozent das Thema angekündigt hat.</p>
           <div class="chips">
-            {#each k.kurs.kapitel as c (c.id)}{@const ein = vor(k.kid, c.id)}<button class:on={ein} aria-pressed={ein} disabled={laeuft} onclick={() => vorziehen(k, [c.id], !ein)}>{#if ein}<Icon name="check" size={12} />{/if}{kapTitel(c.titel)}</button>{/each}
+            {#each k.kurs.kapitel.filter((c) => c.id !== k.kurs.kern?.kapitel) as c (c.id)}{@const ein = vor(k.kid, c.id)}<button class:on={ein} aria-pressed={ein} disabled={laeuft} onclick={() => vorziehen(k, [c.id], !ein)}>{#if ein}<Icon name="check" size={12} />{/if}{kapTitel(c.titel)}</button>{/each}
           </div>
         </details>
       </section>
@@ -336,6 +357,25 @@
   .chips button { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: none; color: var(--text-2); font: inherit; font-size: .84rem; cursor: pointer; }
   .chips button.on { border-color: var(--f); background: color-mix(in srgb, var(--f) 20%, transparent); color: var(--text); }
   .fuss { margin: 16px 2px 0; color: var(--steel); font-size: .8rem; line-height: 1.5; }
+  .kern { --k: #FF86B5; display: grid; gap: 10px; margin-top: 12px; padding: 14px 16px; border-radius: 18px; border-color: color-mix(in srgb, var(--k) 45%, transparent); background: linear-gradient(135deg, color-mix(in srgb, var(--k) 9%, var(--panel)), var(--panel) 70%); }
+  .k-kopf { display: flex; align-items: flex-start; gap: 12px; }
+  .k-nr { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #FF86B5; color: #1A0E16; font-weight: 700; font-size: .86rem; }
+  .k-t { display: grid; gap: 2px; min-width: 0; }
+  .k-t b { color: var(--text); }
+  .k-t small { color: var(--text-2); font-size: .86rem; line-height: 1.45; }
+  .k-faecher { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 40px; }
+  .k-faecher a { display: inline-flex; align-items: baseline; gap: 6px; min-height: 40px; padding: 8px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--f, var(--line-2)) 45%, transparent); background: var(--bg-2); color: var(--text-2); text-decoration: none; font-size: .84rem; }
+  .k-faecher a small { color: var(--f); font-weight: 700; font-size: .74rem; }
+  .k-faecher a b { color: var(--text); font-size: 1rem; }
+  .k-faecher a span { color: var(--steel); font-size: .76rem; }
+  .k-faecher a.ok b { color: var(--ok); }
+  .k-faecher .k-alle { align-items: center; border-color: transparent; background: none; color: #FF86B5; }
+  .schritt2 { display: flex; align-items: center; gap: 12px; margin: 18px 2px 0; }
+  .schritt2 .k-nr { background: var(--n); color: #1A1206; }
+  .schritt2 b { color: var(--text); font-size: .98rem; }
+  .lt em.ke { background: rgba(255, 134, 181, .18); color: #FF9CC3; }
+  .kernidee .nr { background: #FF86B5; color: #1A0E16; }
+  @media (max-width: 640px) { .k-faecher { padding-left: 0; } }
   .fuss a { display: inline-block; padding: 8px 0; margin: -8px 0; color: var(--text-2); }
   @media (hover: hover) and (pointer: fine) { .liste a:hover { background: rgba(203, 215, 235, .07); } h2 a:hover { text-decoration: underline; } }
   @media (max-width: 640px) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Abfrage: fällige Wiederholungen, neue Fragen, ein Kurs, Schwachstellen, eine Lektion, Rechentraining,
-  // die offenen Einträge aus dem Fehlerheft (art „fehler“) oder ein Klausurteil (art „teil“).
+  // die offenen Einträge aus dem Fehlerheft (art „fehler“), ein Klausurteil (art „teil“) oder die Kernideen (art „kern“, ein Fach oder alle).
   // Falsche Antworten kommen in derselben Runde nochmal (ohne zu zählen) und danach öfter, bis sie sitzen.
   import Icon from "../../../components/Icon.svelte";
   import FrageKarte from "../../../components/lernen/FrageKarte.svelte";
@@ -25,17 +25,19 @@
   const start = Date.now();
 
   const kurseDa = $derived(KURSE.every((k) => lernen.kurse[k.id]));
+  // Kernideen über alle Fächer: es reicht, wenn jedes Fach geladen ist oder fest fehlt
+  const bereit = $derived(kid ? !!lernen.kurse[kid] : art === "kern" ? KURSE.every((k) => lernen.kurse[k.id] || lernen.fehlt.includes(k.id)) : kurseDa);
   // art „marke“: nur Fragen zu einer Skript-Markierung, z. B. alle Sternfolien (lektion = Name der Markierung)
   const markeInfo = $derived(art === "marke" && kid && lid ? lernen.kurse[kid]?.marken?.[lid as MarkeT] ?? null : null);
   const teilTitel = $derived(art === "teil" && kid && lid && lernen.kurse[kid] ? teileVon(lernen.kurse[kid]!).teile.find((t) => t.id === lid)?.titel ?? null : null);
-  const titel = $derived(art === "fehler" ? "Fehlerheft" : art === "teil" ? (teilTitel ? `Klausurteil: ${teilTitel}` : "Abfrage") : art === "praxis" ? "Praxis: selbst rechnen, buchen, ausfüllen" : art === "marke" ? (markeInfo ? `Nur: ${markeInfo.name}` : "Abfrage") : art === "faellig" ? "Fällige Wiederholungen" : art === "neu" ? "Neue Fragen" : art === "schwach" ? "Schwachstellen" : art === "training" ? "Rechentraining" : art === "lektion" ? "Abfrage zur Lektion" : "Abfrage");
+  const titel = $derived(art === "fehler" ? "Fehlerheft" : art === "teil" ? (teilTitel ? `Klausurteil: ${teilTitel}` : "Abfrage") : art === "praxis" ? "Praxis: selbst rechnen, buchen, ausfüllen" : art === "marke" ? (markeInfo ? `Nur: ${markeInfo.name}` : "Abfrage") : art === "faellig" ? "Fällige Wiederholungen" : art === "neu" ? "Neue Fragen" : art === "schwach" ? "Schwachstellen" : art === "training" ? "Rechentraining" : art === "lektion" ? "Abfrage zur Lektion" : art === "kern" ? "Kernideen" : "Abfrage");
   const kopf = $derived(kid ? KURSE.find((k) => k.id === kid)! : null);
 
   function mische<T>(a: T[]) { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; }
   function alle(k: Kurs): E[] { return k.kapitel.flatMap((c) => c.lektionen.flatMap((l) => l.fragen.map((f) => ({ kurs: k, lektion: l, frage: f, schluessel: lernen.key(k.id, l.id, f.id), seed: 1 })))); }
 
   function bauen() {
-    const kurse = (kid ? [lernen.kurse[kid]!] : KURSE.map((k) => lernen.kurse[k.id]!)).sort((a, b) => lernen.klausur(a).localeCompare(lernen.klausur(b)));
+    const kurse = (kid ? [lernen.kurse[kid]!] : KURSE.map((k) => lernen.kurse[k.id]!)).filter((k) => !!k).sort((a, b) => lernen.klausur(a).localeCompare(lernen.klausur(b)));
     const neu = (k: Kurs) => alle(k).filter((e) => !lernen.stand[e.schluessel] && lernen.gelesen(k.id, e.lektion.id));
     let l: E[] = [];
     if (art === "lektion" && kid && lid) {
@@ -70,6 +72,12 @@
       const k = lernen.kurse[kid]!, rang = (e: E) => { const s = lernen.stand[e.schluessel]; return !s ? 1 : s.box <= 1 || s.falsch > s.richtig ? 0 : 2 + s.box; };
       const pool = [...new Map(gewichte(k).filter((g) => g.teil === lid).sort((a, b) => b.w - a.w).map((g) => [g.schluessel, { kurs: k, lektion: g.l, frage: g.f, schluessel: g.schluessel, seed: 1 } as E])).values()];
       l = mische(pool).sort((a, b) => rang(a) - rang(b)).slice(0, 20).sort((a, b) => stufeVon(a.frage) - stufeVon(b.frage));
+    } else if (art === "kern") {
+      // Kernideen (80/20): alle Fragen der Kernideen eines Fachs oder aller Fächer. Unsicheres und Neues aus gelesenen Ideen zuerst,
+      // dann Neues aus noch ungelesenen, Sicheres zuletzt – 30 je Runde (alle Fächer: 40), darin von leicht nach schwer, gemischt.
+      const pool = kurse.flatMap((k) => alle(k).filter((e) => e.lektion.art === "kern"));
+      const rang = (e: E) => { const s = lernen.stand[e.schluessel]; return !s ? (lernen.gelesen(e.kurs.id, e.lektion.id) ? 1 : 2) : s.box <= 1 || s.falsch > s.richtig ? 0 : 3 + s.box; };
+      l = mische(pool).sort((a, b) => rang(a) - rang(b)).slice(0, kid ? 30 : 40).sort((a, b) => stufeVon(a.frage) - stufeVon(b.frage));
     } else if (art === "schwach") {
       l = mische(kurse.flatMap((k) => alle(k).filter((e) => { const s = lernen.stand[e.schluessel]; return s && (s.box <= 1 || s.falsch > s.richtig); }))).slice(0, 30);
     } else if (art === "neu") {
@@ -81,7 +89,7 @@
     }
     liste = l; gebaut = true;
   }
-  $effect(() => { if (!gebaut && (kid ? lernen.kurse[kid] : kurseDa)) bauen(); });
+  $effect(() => { if (!gebaut && bereit) bauen(); });
 
   // Lernzeit läuft mit, solange Fragen offen sind; auf der Auswertung nicht mehr
   let besuch = 0;
@@ -109,7 +117,11 @@
     const l = [...new Map(falsche.map((e) => [e.schluessel + e.frage.id, e])).values()].map((e) => ({ ...e, wieder: false, probe: true, seed: e.seed + 7 }));
     liste = l; pos = 0; richtig = 0; gezaehlt = 0; falsche = []; besuch = 0; scrollTo({ top: 0 });
   }
-  const danach = $derived(art === "lektion" && kid && lid && lernen.kurse[kid] ? lernen.finde(lernen.kurse[kid]!, lid)?.nach ?? null : null);
+  // nach einer Lektion die nächste – nach einer Kernidee nur die nächste Kernidee (danach geht es zurück zur Übersicht der Kernideen)
+  const hier = $derived(art === "lektion" && kid && lid && lernen.kurse[kid] ? lernen.finde(lernen.kurse[kid]!, lid) : null);
+  const istKern = $derived(art === "kern" || hier?.lektion.art === "kern");
+  const danach = $derived(hier && (hier.lektion.art !== "kern" || hier.nach?.art === "kern") ? hier.nach : null);
+  const zurueckZu = $derived(istKern ? "#/o/lernen/kernideen" + (kid ? "/" + kid : "") : kid ? "#/o/lernen/" + kid : "#/o/lernen");
   const minuten = () => Math.max(1, Math.round((Date.now() - start) / 60000));
 </script>
 
@@ -128,8 +140,9 @@
       {#if art === "fehler"}<b>Keine offenen Fehler</b><span>{lid === "gestern" ? "Vom letzten Lerntag ist nichts mehr offen." : "Hier ist gerade nichts offen. Was du falsch beantwortest, landet im Fehlerheft."}</span>
       {:else if art === "faellig"}<b>Nichts fällig</b><span>Alles, was du schon geübt hast, sitzt für heute. Lies eine neue Lektion oder übe neue Fragen.</span>
       {:else if art === "schwach"}<b>Keine Schwachstellen</b><span>Keine Frage ist gerade wackelig. Stark!</span>
+      {:else if art === "kern"}<b>Noch keine Kernideen</b><span>Sobald die Kernideen eingespielt sind, kommen ihre Fragen hier dran – von leicht nach schwer.</span>
       {:else}<b>Noch keine Fragen offen</b><span>Lies zuerst eine Lektion – danach kommen ihre Fragen hier dran.</span>{/if}
-      <a class="btn" href={art === "fehler" ? "#/o/lernen/fehler" + (kid ? "/" + kid : "") : kid ? "#/o/lernen/" + kid : "#/o/lernen"}>{art === "fehler" ? "Zum Fehlerheft" : kid ? "Zum Kurs" : "Zur Übersicht"}</a>
+      <a class="btn" href={art === "fehler" ? "#/o/lernen/fehler" + (kid ? "/" + kid : "") : zurueckZu}>{art === "fehler" ? "Zum Fehlerheft" : art === "kern" ? "Zu den Kernideen" : kid ? "Zum Kurs" : "Zur Übersicht"}</a>
     </div>
   {:else if jetzt}
     <div class="kopf">
@@ -155,9 +168,10 @@
         {#if falsche.length && art !== "training"}<button class="btn btn--primary org-primary" onclick={falscheNochmal} title="Gleich nochmal probieren – ändert deinen Lernstand nicht"><Icon name="refresh" size={15} />{falsche.length === 1 ? "Die falsche nochmal" : `Die ${new Set(falsche.map((e) => e.schluessel + e.frage.id)).size} falschen nochmal`}</button>{/if}
         {#if art === "training"}<button class="btn btn--primary org-primary" onclick={neueRunde}>Noch 10 Aufgaben</button>
         {:else if art !== "lektion" && art !== "faellig" && art !== "fehler"}<button class="btn" onclick={neueRunde}>Noch eine Runde</button>{/if}
-        {#if danach && kid}<a class="btn" class:btn--primary={!falsche.length} class:org-primary={!falsche.length} href={`#/o/lernen/${kid}/${danach.id}`}>Nächste Lektion<Icon name="right" size={15} /></a>{/if}
+        {#if danach && kid}<a class="btn" class:btn--primary={!falsche.length} class:org-primary={!falsche.length} href={`#/o/lernen/${kid}/${danach.id}`}>{danach.art === "kern" ? "Nächste Kernidee" : "Nächste Lektion"}<Icon name="right" size={15} /></a>
+        {:else if istKern && art === "lektion"}<a class="btn" class:btn--primary={!falsche.length} class:org-primary={!falsche.length} href={zurueckZu}><Icon name="key" size={15} />Alle Kernideen</a>{/if}
         {#if art === "fehler"}<a class="btn" href={"#/o/lernen/fehler" + (kid ? "/" + kid : "")}><Icon name="heft" size={15} />Zum Fehlerheft</a>{/if}
-        <a class="btn btn--quiet" href={kid ? "#/o/lernen/" + kid : "#/o/lernen"}>Fertig</a>
+        <a class="btn btn--quiet" href={zurueckZu}>Fertig</a>
       </div>
     </div>
   {/if}

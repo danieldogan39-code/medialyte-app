@@ -15,24 +15,29 @@ import { notfallplan, type NotEingabe, type Notfallplan } from "./notfall";
 import { erzeuge } from "./generator";
 import { istDesktop } from "../appupdate.svelte";
 import { sitzung } from "../organizer/sitzung.svelte";
-import { KURSE, type Frage, type Kapitel, type Kurs, type KursId, type KursKopf, type Lektion, type Stand } from "./typen";
+import { mitZusatz, zusatzLesen } from "./zusatz";
+import { KURSE, type Frage, type Kapitel, type Kurs, type KursId, type KursKopf, type Lektion, type Stand, type Zusatz } from "./typen";
 
 // Die Inhalte liegen privat im eigenen Speicher (organizer/<user>/lernen/<kurs>.json), nicht im öffentlichen Code.
 // Erst die gemerkte Fassung (sofort, auch offline), dann im Hintergrund die neueste.
-const CACHE = "lernen-v1";
-async function ausCache(id: KursId): Promise<Kurs | null> {
-  try { const c = await caches.open(CACHE); const r = await c.match(`/lernen/${id}.json`); return r ? await r.json() : null; } catch { return null; }
+// Dazu kommt – falls vorhanden – die Zusatzdatei mit den Kernideen (organizer/<user>/lernen/kernideen.json, siehe zusatz.ts):
+// Sie wird beim Laden in jeden Kurs eingemischt; die Kursdateien selbst bleiben unverändert.
+const CACHE = "lernen-v1", ZUSATZ = "kernideen";
+async function ausCache<T>(name: string): Promise<T | null> {
+  try { const c = await caches.open(CACHE); const r = await c.match(`/lernen/${name}.json`); return r ? await r.json() : null; } catch { return null; }
 }
-async function inCache(id: KursId, text: string) {
-  try { const c = await caches.open(CACHE); await c.put(`/lernen/${id}.json`, new Response(text, { headers: { "content-type": "application/json" } })); } catch { /* ohne Cache weiter */ }
+async function inCache(name: string, text: string) {
+  try { const c = await caches.open(CACHE); await c.put(`/lernen/${name}.json`, new Response(text, { headers: { "content-type": "application/json" } })); } catch { /* ohne Cache weiter */ }
 }
-async function ausSpeicher(id: KursId): Promise<{ kurs: Kurs; text: string } | null> {
+async function ausSpeicher<T>(name: string): Promise<{ daten: T; text: string } | null> {
   const uid = auth.session?.user.id; if (!uid) return null;
-  const r = await sb.storage.from("organizer").download(`${uid}/lernen/${id}.json`);
+  const r = await sb.storage.from("organizer").download(`${uid}/lernen/${name}.json`);
   if (r.error || !r.data) return null;
   const text = await r.data.text();
-  try { return { kurs: JSON.parse(text), text }; } catch { return null; }
+  try { return { daten: JSON.parse(text), text }; } catch { return null; }
 }
+/** Anzahl Kernideen und Fächer in einer Zusatzdatei */
+const zaehle = (z: Zusatz) => ({ ideen: Object.values(z.kurse).reduce((n, k) => n + (k?.kern?.lektionen.length ?? 0), 0), faecher: Object.values(z.kurse).filter((k) => k?.kern?.lektionen.length).length });
 
 export { lektionsDauer };
 export type Lauf = { id: string; kurs: KursId; punkte: number; max: number; dauer_s: number; fehler: string[]; erstellt: string };
@@ -62,9 +67,19 @@ class Lernen {
   stand = $state<Record<string, Stand>>(lies("lern:stand", {}));
   laeufe = $state<Lauf[]>(lies("lern:laeufe", []));
   fehler = $state<Record<string, Fehler>>(lies("lern:fehler", {}));
+  /** geladene Kurse – mit eingemischtem Zusatz (Kernideen), falls vorhanden */
   kurse = $state<Partial<Record<KursId, Kurs>>>({});
   geladen = $state(false);
   #warte = new Map<KursId, Promise<Kurs>>();
+  /** die Kurse, wie sie in ihren Dateien stehen (ohne Zusatz) – zum neu Einmischen, wenn der Zusatz später kommt oder sich ändert */
+  #roh: Partial<Record<KursId, Kurs>> = {};
+  /** Zusatzdatei mit den Kernideen (null = keine) · zusatzDa: laedt = noch unklar, da, fehlt = nicht eingespielt · zusatzFehler: Datei im Speicher passt nicht */
+  zusatz = $state.raw<Zusatz | null>(null);
+  zusatzDa = $state<"laedt" | "da" | "fehlt">("laedt");
+  zusatzFehler = $state<string | null>(null);
+  #zusatzStart: Promise<void> | null = null;
+  #zusatzHol: Promise<void> | null = null;
+  #zusatzGeholt = false;
 
   async laden() {
     const [s, l, f] = await Promise.all([
@@ -90,10 +105,11 @@ class Lernen {
     let p = this.#warte.get(id);
     if (!p) {
       p = (async () => {
-        const alt = await ausCache(id);
-        if (alt) this.kurse = { ...this.kurse, [id]: alt };
-        const neu = await ausSpeicher(id).catch(() => null);
-        if (neu && neu.kurs.stand !== alt?.stand) { this.kurse = { ...this.kurse, [id]: neu.kurs }; inCache(id, neu.text); }
+        // die gemerkte Zusatzdatei zuerst (schnell), damit ein Kurs nicht erst ohne und gleich darauf mit Kernideen erscheint
+        const [alt] = await Promise.all([ausCache<Kurs>(id), this.#zusatzStarten()]);
+        if (alt) this.#setzen(id, alt);
+        const neu = await ausSpeicher<Kurs>(id).catch(() => null);
+        if (neu && neu.daten.stand !== alt?.stand) { this.#setzen(id, neu.daten); inCache(id, neu.text); }
         if (!alt && !neu) { this.fehlt = [...new Set([...this.fehlt, id])]; this.#warte.delete(id); return null; }
         return this.kurse[id]!;
       })() as Promise<Kurs>;
@@ -102,6 +118,57 @@ class Lernen {
     return p;
   }
   alleLaden() { return Promise.all(KURSE.map((k) => this.kurs(k.id))); }
+  /** Kurs aus seiner Datei übernehmen und den Zusatz einmischen */
+  #setzen(id: KursId, roh: Kurs) {
+    this.#roh[id] = roh;
+    this.kurse = { ...this.kurse, [id]: mitZusatz(roh, this.zusatz?.kurse[id], this.zusatz?.stand) };
+  }
+  /** neuer Zusatz: in alle geladenen Kurse neu einmischen */
+  #zusatzSetzen(z: Zusatz | null) {
+    this.zusatz = z; this.zusatzDa = z ? "da" : "fehlt";
+    const neu: Partial<Record<KursId, Kurs>> = { ...this.kurse };
+    for (const [id, roh] of Object.entries(this.#roh) as [KursId, Kurs][]) neu[id] = mitZusatz(roh, z?.kurse[id], z?.stand);
+    this.kurse = neu;
+  }
+  /** Zusatz laden: die gemerkte Fassung sofort (einmal), die neueste aus dem Speicher im Hintergrund (sobald jemand angemeldet ist) */
+  #zusatzStarten(): Promise<void> {
+    if (!this.#zusatzStart) this.#zusatzStart = (async () => {
+      const alt = await ausCache<unknown>(ZUSATZ);
+      if (alt && !this.zusatz) { try { this.zusatz = zusatzLesen(alt); this.zusatzDa = "da"; } catch { /* gemerkte Fassung unbrauchbar: auf den Speicher warten */ } }
+    })();
+    if (!this.#zusatzGeholt && !this.#zusatzHol && auth.session) this.#zusatzHol = this.#zusatzHolen().finally(() => { this.#zusatzHol = null; });
+    return this.#zusatzStart;
+  }
+  async #zusatzHolen() {
+    await this.#zusatzStart;
+    const neu = await ausSpeicher<unknown>(ZUSATZ).catch(() => null);
+    this.#zusatzGeholt = true;
+    if (!neu) { if (!this.zusatz) this.zusatzDa = "fehlt"; return; }   // keine Datei (oder kein Netz): die gemerkte Fassung bleibt
+    let z: Zusatz;
+    try { z = zusatzLesen(neu.daten); } catch (e) { this.zusatzFehler = (e as Error).message; if (!this.zusatz) this.zusatzDa = "fehlt"; return; }
+    this.zusatzFehler = null;
+    if (z.stand !== this.zusatz?.stand) { this.#zusatzSetzen(z); inCache(ZUSATZ, neu.text); }
+    else this.zusatzDa = "da";
+  }
+  /** Zusatz laden, falls noch nicht geschehen (für Seiten, die ihn brauchen, bevor ein Kurs geladen ist) */
+  zusatzLaden(): Promise<void> { const start = this.#zusatzStarten(); return this.#zusatzHol ?? start; }
+  /** Kernideen-Datei vom Gerät einspielen: prüfen, in den eigenen Speicher legen (ersetzt die alte) und gleich einmischen */
+  async zusatzEinspielen(datei: File): Promise<{ ok: true; ideen: number; faecher: number } | { ok: false; fehler: string }> {
+    const uid = auth.session?.user.id; if (!uid) return { ok: false, fehler: "Bitte zuerst anmelden." };
+    if (datei.size > 25_000_000) return { ok: false, fehler: "Die Datei ist zu groß für eine Kernideen-Datei." };
+    const text = await datei.text();
+    let z: Zusatz;
+    try { z = zusatzLesen(JSON.parse(text)); }
+    catch (e) { return { ok: false, fehler: e instanceof SyntaxError ? "Die Datei ist kein gültiges JSON." : (e as Error).message }; }
+    const r = await sb.storage.from("organizer").upload(`${uid}/lernen/${ZUSATZ}.json`, new Blob([text], { type: "application/json" }), { upsert: true, contentType: "application/json", cacheControl: "0" });
+    if (r.error) return { ok: false, fehler: "Nicht gespeichert: " + r.error.message };
+    await inCache(ZUSATZ, text);
+    this.zusatzFehler = null; this.#zusatzGeholt = true;
+    this.#zusatzSetzen(z);
+    return { ok: true, ...zaehle(z) };
+  }
+  /** Zusatz neu aus dem Speicher holen (z. B. nachdem neue Kernideen ausgeliefert wurden) */
+  zusatzNeu() { this.#zusatzGeholt = false; return this.zusatzLaden(); }
 
   /** Lektion mit Kapitel, Nachbarn und Position im Kurs */
   finde(k: Kurs, id: string) {
@@ -180,7 +247,8 @@ class Lernen {
   naechste(k: Kurs): Lektion | null {
     const offen = (l: Lektion) => !this.gelesen(k.id, l.id) || this.lektionStand(k, l) < 0.5;
     if (sitzung.einst.notfall) { const e = this.notfall?.kurse.find((x) => x.kid === k.id)?.zuerst.find((x) => offen(x.l)); if (e) return e.l; }
-    for (const c of k.kapitel) for (const l of c.lektionen) if (l.art !== "uebung" && offen(l)) return l;   // freiwillige Übungen lenken den roten Faden nicht um
+    // freiwillige Übungen lenken den roten Faden nicht um; die Kernideen stehen als erstes Kapitel vorn und kommen so zuerst
+    for (const c of k.kapitel) for (const l of c.lektionen) if (l.art !== "uebung" && offen(l)) return l;
     return null;
   }
 
@@ -215,8 +283,10 @@ class Lernen {
     const frei = kapazitaet({ belegt, gewohnheiten: org.gewohnheiten, einst: org.einst, routine: org.routine, fest, jetzt, bis: [...da.map((k) => tagBeginn(klausur.get(k.id)!).getTime()), ...ende] });
     const halten = new Map<string, 1 | 2>();
     if (sitzung.einst.notfall) for (const a of org.aufgaben) if (!a.erledigt && a.lektion && !a.lektion.endsWith("/pruefung")) halten.set(a.lektion, a.prio === 3 ? 2 : 1);
+    // Die Kernideen jedes Fachs sind immer vorgezogen (Stufe 0): erst die 20 %, die 80 % der Punkte aufschließen, dann der Rest nach Punkten je Stunde
+    const kern = da.flatMap((k) => { const kk = this.kurse[k.id]!.kern; return kk ? [`${k.id}/${kk.kapitel}`] : []; });
     return { kurse: da.map((kopf, i) => ({ kopf, kurs: this.kurse[kopf.id]!, klausur: klausur.get(kopf.id)!, frei: frei[i] })), stand: this.stand, jetzt,
-      vor: [...new Set(vor.map(([kap]) => kap))], vorBis: new Map(mitEnde.map(([kap], i) => [kap, { bis: ende[i], frei: frei[da.length + i] }])), halten };
+      vor: [...new Set([...kern, ...vor.map(([kap]) => kap)])], vorBis: new Map(mitEnde.map(([kap], i) => [kap, { bis: ende[i], frei: frei[da.length + i] }])), halten };
   });
   notfall = $derived.by((): Notfallplan | null => {
     const ein = this.#notEin;
@@ -278,17 +348,19 @@ class Lernen {
       const lek = k.kapitel.flatMap((c) => c.lektionen).filter((l) => (zuerst ? zuerst.has(l.id) : l.art !== "uebung") && !vorhanden.has(`${id}/${l.id}`) && !this.gelesen(id, l.id));
       const heute = tagBeginn(org.jetzt), klausur = tagBeginn(new Date(this.klausur(kopf)));
       const ende = plusTage(klausur, -3), spanne = Math.max(1, Math.round((ende.getTime() - heute.getTime()) / 86_400_000));
+      const kernNr = new Map(k.kern ? (k.kapitel.find((c) => c.id === k.kern!.kapitel)?.lektionen ?? []).map((l, i) => [l.id, i + 1] as [string, number]) : []);
       for (let i = 0; i < lek.length; i++) {
         const l = lek[i]; let frist = tagKey(plusTage(heute, Math.max(0, Math.ceil(((i + 1) / lek.length) * spanne) - 1))), position = Date.now() / 1e6 + n++;
         if (hatPlan) {
           const kap = k.kapitel.find((c) => c.lektionen.includes(l))!;
           const davor = kap.lektionen.slice(0, kap.lektionen.indexOf(l)).map((x) => meine.find((a) => !a.erledigt && a.lektion === `${id}/${x.id}`)).filter((a) => !!a).pop();
           if (davor) { frist = davor.frist ?? frist; position = davor.position + 0.5; }
+          else if (l.art === "kern") { frist = tagKey(heute); position = -1000 + i; }   // Kernideen kommen in einen bestehenden Plan ganz nach vorn
           else frist = tagKey(plusTage(heute, Math.min(2, spanne)));   // Kapitel schon durch: bald nachholen
           nachtrag = true;
         }
-        const dauer = lektionsDauer(l);
-        const r = await org.aufgabeSpeichern({ titel: `${kopf.titel}: ${l.titel}`.slice(0, 300), fach_id: fach?.id ?? null, dauer_min: dauer, frist, prio: 2, lektion: `${id}/${l.id}`, position }, false);
+        const dauer = lektionsDauer(l), nr = kernNr.get(l.id);
+        const r = await org.aufgabeSpeichern({ titel: `${kopf.titel}: ${nr ? `Kernidee ${nr} · ` : ""}${l.titel}`.slice(0, 300), fach_id: fach?.id ?? null, dauer_min: dauer, frist, prio: 2, lektion: `${id}/${l.id}`, position }, false);
         if (r) { neu.add(r.id); meine.push(r); }
       }
       // eine Prüfungssimulation in den letzten Tagen vor der Klausur (wichtig: vor den letzten Lektionen eingeplant)

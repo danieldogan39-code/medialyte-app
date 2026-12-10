@@ -3,7 +3,7 @@
 //  · Lektionen bauen aufeinander auf: Wer eine wählt, nimmt die ungelesenen Lektionen davor mit (laut Kursdaten, sonst die
 //    Lektion davor im selben Kapitel). Bewertet wird deshalb immer das ganze Paket.
 //  · Die freie Lernzeit bis zu jeder Klausur ist begrenzt; ein Teil davon bleibt fürs Wiederholen frei.
-//  · Reihenfolge: (0) vorgezogene Kapitel. (1) Über die Bestehensgrenze – unter allen Fächern, die noch darunter liegen, immer das
+//  · Reihenfolge: (0) vorgezogene Kapitel (dazu immer die Kernideen, siehe zusatz.ts). (1) Über die Bestehensgrenze – unter allen Fächern, die noch darunter liegen, immer das
 //    Paket mit den meisten Punkten je Stunde. Reicht die Zeit nicht für alle, kommen so möglichst viele Fächer über die Grenze,
 //    statt alle knapp darunter zu bleiben. (2) Puffer: das schwächste Fach bekommt den nächsten Block, bis alle bei der Zielmarke
 //    sind. (3) Die übrige Zeit geht dorthin, wo eine Stunde die meisten Punkte bringt.
@@ -83,7 +83,7 @@ export function notfallplan(ein: NotEingabe): Notfallplan {
       posten.set(l.id, { kid: x.kopf.id, l, kapitel: c.titel, kapitelId: c.id, nr, punkte: e.offen, gesamt: e.gesamt, min, dichte: (e.offen / min) * 60, stufe: 2, gelesen, teil: e.teile[0]?.titel ?? "", fragenOffen: e.fragenOffen,
         treue: (halt === 1 ? TREUE : halt === 2 ? 1 / TREUE : 1) * (1 + ORDNUNG * (1 - nr / anzahl)), davor: gelesen ? [] : davor.get(l.id) ?? [], drin: false });
     }
-    const k: NotKurs = { kid: x.kopf.id, kopf: x.kopf, kurs: x.kurs, klausur: x.klausur, frei: Math.floor(x.frei * (1 - RESERVE)), bekommt: 0, bedarf: [...posten.values()].filter((p) => p.punkte >= 0.005).reduce((n, p) => n + p.min, 0),
+    const k: NotKurs = { kid: x.kopf.id, kopf: x.kopf, kurs: x.kurs, klausur: x.klausur, frei: Math.floor(x.frei * (1 - RESERVE)), bekommt: 0, bedarf: [...posten.values()].filter((p) => p.punkte >= 0.005 || p.l.art === "kern").reduce((n, p) => n + p.min, 0),
       jetzt: ks.punkte, mitPlan: ks.punkte, max: ks.max, belegt: teileVon(x.kurs).sicher, hinten: false, zuerst: [], spaeter: [], ohne: [] };
     return { k, posten, frueh: [] as { bis: number; min: number }[] };   // frueh: Minuten, die vor einem Zwischenziel liegen müssen
   });
@@ -197,8 +197,10 @@ export function notfallplan(ein: NotEingabe): Notfallplan {
   for (const { k, posten } of kurse) {
     const alle = [...posten.values()].map(({ treue: _t, davor: _d, drin, ...e }) => ({ e: e as NotEintrag, drin }));
     k.zuerst = alle.filter((y) => y.drin).map((y) => y.e).sort((a, b) => a.stufe - b.stufe || a.nr - b.nr);
-    k.spaeter = alle.filter((y) => !y.drin && y.e.punkte >= 0.005).map((y) => y.e).sort((a, b) => a.nr - b.nr);
-    k.ohne = alle.filter((y) => !y.drin && y.e.punkte < 0.005 && !y.e.gelesen).map((y) => y.e).sort((a, b) => a.nr - b.nr);
+    // Kernideen tragen selbst keine Klausurpunkte (die hängen an den Lektionen, die sie verdichten) – passen sie nicht mehr, gehören sie trotzdem zu „wenn Zeit bleibt“
+    const kern = (e: NotEintrag) => e.l.art === "kern";
+    k.spaeter = alle.filter((y) => !y.drin && (y.e.punkte >= 0.005 || kern(y.e))).map((y) => y.e).sort((a, b) => a.nr - b.nr);
+    k.ohne = alle.filter((y) => !y.drin && y.e.punkte < 0.005 && !kern(y.e) && !y.e.gelesen).map((y) => y.e).sort((a, b) => a.nr - b.nr);
   }
   const letzte = ein.kurse.filter((x) => x.klausur > ein.jetzt).reduce((n, x) => Math.max(n, x.frei), 0), bedarf = kurse.reduce((n, x) => n + x.k.bedarf, 0);
   return { kurse: kurse.map((x) => x.k), frei: letzte, nutzbar: Math.floor(letzte * (1 - RESERVE)), bedarf, reicht: kurse.every((x) => !x.k.spaeter.length) };

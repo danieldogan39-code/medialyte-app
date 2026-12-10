@@ -14,6 +14,7 @@
   import { KURSE, type KursId } from "../../../lib/lernen/typen";
   import { ertrag, pkt, teileVon } from "../../../lib/lernen/klausur";
   import { istMuendlich } from "../../../lib/lernen/muendlich";
+  import { kernideen, vertiefung } from "../../../lib/lernen/zusatz";
 
   let { kurs: kid, id }: { kurs: KursId; id: string } = $props();
   const kopf = KURSE.find((k) => k.id === kid)!;
@@ -59,13 +60,19 @@
   const mdlZahl = $derived(x ? x.lektion.fragen.filter(istMuendlich).length : 0);
   // wofür die Lektion in der Klausur zählt
   const wert = $derived.by(() => { if (!kurs || !x) return null; const e = ertrag(kurs, lernen.stand).get(id); const info = teileVon(kurs); return e && e.gesamt >= 0.05 ? { e, sicher: info.sicher, summe: info.summe } : null; });
+  // Kernidee (80/20): Nummer unter den Kernideen, Nachbarn nur unter den Kernideen, Lektionen zum Vertiefen
+  const kern = $derived.by(() => {
+    if (!kurs || !x || x.lektion.art !== "kern") return null;
+    const alle = kernideen(kurs), i = alle.findIndex((l) => l.id === id);
+    return i < 0 ? null : { nr: i + 1, gesamt: alle.length, vor: alle[i - 1] ?? null, nach: alle[i + 1] ?? null, tiefer: vertiefung(kurs, x.lektion) };
+  });
 
   async function abfragen() { await lernen.alsGelesen(kid, id); router.geh(`/o/lernen/abfrage/lektion/${kid}/${id}`); }
 </script>
 
 <div class="lesebalken" style="--f: {kopf.farbe}" aria-hidden="true"><i style="transform: scaleX({fort})"></i></div>
 <div class="lek" style="--f: {kopf.farbe}">
-  <nav class="brot"><a href="#/o/lernen">Lernen</a><Icon name="right" size={12} /><a href={"#/o/lernen/" + kid}>{kopf.titel}</a>{#if x}<Icon name="right" size={12} /><span>{x.kapitel.titel}</span>{/if}</nav>
+  <nav class="brot"><a href="#/o/lernen">Lernen</a><Icon name="right" size={12} /><a href={"#/o/lernen/" + kid}>{kopf.titel}</a>{#if kern}<Icon name="right" size={12} /><a href={"#/o/lernen/kernideen/" + kid}>{x?.kapitel.titel}</a>{:else if x}<Icon name="right" size={12} /><span>{x.kapitel.titel}</span>{/if}</nav>
 
   {#if !kurs}
     <div class="empty"><b>Lädt …</b></div>
@@ -74,8 +81,15 @@
   {:else}
     {@const l = x.lektion}
     <header>
-      <small>Lektion {x.nr} von {x.gesamt} · {l.dauer_min} Min.{gelesen ? ` · ${Math.round(w * 100)} % sicher` : ""}</small>
+      <small>{kern ? `Kernidee ${kern.nr} von ${kern.gesamt}` : `Lektion ${x.nr} von ${x.gesamt}`} · {l.dauer_min} Min.{gelesen ? ` · ${Math.round(w * 100)} % sicher` : ""}</small>
       <h1>{l.titel}</h1>
+      {#if kern && l.kern}
+        <div class="kern">
+          <span class="k-l"><Icon name="key" size={14} />Die Idee in einem Satz</span>
+          <p class="k-kurz">{@html mdZeile(l.kern.kurz)}</p>
+          <p class="k-auf"><b>Schließt auf</b>{@html mdZeile(l.kern.schliesst)}{#if l.kern.punkte} <em class="num">≈ {pkt(l.kern.punkte)} von 100 Klausurpunkten</em>{/if}</p>
+        </div>
+      {/if}
       {#if wert}<p class="kp" title="Gewichtet nach den Punkten der Klausur – Einzelheiten unter „Stand je Klausurteil“ auf der Fachseite"><Icon name="target" size={13} />Zählt für: {wert.e.teile.map((t) => t.titel).join(" und ")} · {wert.sicher ? "etwa" : "geschätzt"} {pkt(wert.e.gesamt)} von {wert.summe} Klausurpunkten{wert.e.offen < wert.e.gesamt - 0.05 ? `, ${pkt(wert.e.offen)} davon noch offen` : ""}</p>{/if}
       <div class="ziel"><b>Danach kannst du</b><div class="md">{@html md(l.ziel)}</div></div>
       {#if kurs.marken && wichtigIn(l).length}
@@ -132,15 +146,44 @@
       </div>
     </section>
 
+    {#if kern?.tiefer.length}
+      <section class="tiefer">
+        <b>Ausführlich im Kurs</b><small>Dieselben Skriptseiten, mit allen Einzelheiten – für Schritt 2, wenn die Kernideen sitzen.</small>
+        <ul>{#each kern.tiefer as t (t.id)}<li><a href={`#/o/lernen/${kid}/${t.id}`}><Icon name="buch" size={14} /><span>{@html mdZeile(t.titel)}</span><small>{t.dauer_min} Min.</small></a></li>{/each}</ul>
+      </section>
+    {/if}
+
+    {#if kern}
+      <nav class="nachbar">
+        {#if kern.vor}<a href={`#/o/lernen/${kid}/${kern.vor.id}`}><Icon name="left" size={15} /><span><small>Kernidee {kern.nr - 1}</small>{kern.vor.titel}</span></a>{:else}<span></span>{/if}
+        {#if kern.nach}<a class="r" href={`#/o/lernen/${kid}/${kern.nach.id}`}><span><small>Kernidee {kern.nr + 1}</small>{kern.nach.titel}</span><Icon name="right" size={15} /></a>
+        {:else}<a class="r" href={`#/o/lernen/kernideen/${kid}`}><span><small>Alle Kernideen</small>Klausurkarte und Stand</span><Icon name="right" size={15} /></a>{/if}
+      </nav>
+    {:else}
     <nav class="nachbar">
       {#if x.vor}<a href={`#/o/lernen/${kid}/${x.vor.id}`}><Icon name="left" size={15} /><span><small>Vorherige</small>{x.vor.titel}</span></a>{:else}<span></span>{/if}
       {#if x.nach}<a class="r" href={`#/o/lernen/${kid}/${x.nach.id}`}><span><small>Nächste</small>{x.nach.titel}</span><Icon name="right" size={15} /></a>{/if}
     </nav>
+    {/if}
   {/if}
 </div>
 
 <style>
   .kp { display: flex; align-items: flex-start; gap: 6px; margin: -2px 0 0; color: var(--steel); font-size: .84rem; line-height: 1.4; }
+  .kern { --k: #FF86B5; display: grid; gap: 6px; padding: 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--k) 40%, transparent); background: linear-gradient(135deg, color-mix(in srgb, var(--k) 10%, var(--panel)), var(--panel) 75%); }
+  .k-l { display: inline-flex; align-items: center; gap: 6px; color: var(--k); font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+  .k-kurz { margin: 0; color: var(--text); font-size: 1.04rem; font-weight: 500; line-height: 1.5; }
+  .k-auf { margin: 0; color: var(--text-2); font-size: .88rem; line-height: 1.5; }
+  .k-auf b { margin-right: 6px; color: var(--k); font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  .k-auf em { font-style: normal; color: var(--steel); white-space: nowrap; }
+  .tiefer { display: grid; gap: 4px; margin-top: 18px; padding: 14px 16px; border-radius: 16px; border: 1px dashed var(--line-2); }
+  .tiefer > b { color: var(--text); font-size: .95rem; }
+  .tiefer > small { color: var(--steel); font-size: .82rem; }
+  .tiefer ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+  .tiefer a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 12px; background: var(--bg-2); color: var(--text-2); text-decoration: none; }
+  .tiefer a :global(svg) { flex: none; color: var(--f); }
+  .tiefer a span { flex: 1; min-width: 0; }
+  .tiefer a small { flex: none; color: var(--steel); font-size: .76rem; }
   .kp :global(svg) { flex: none; margin-top: 2px; color: var(--f); }
   .lek { max-width: 820px; margin: 0 auto; }
   .brot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: .84rem; color: var(--steel); margin-bottom: 14px; }

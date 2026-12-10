@@ -13,6 +13,7 @@
   import { daten } from "../../../lib/daten.svelte";
   import { KURSE } from "../../../lib/lernen/typen";
   import { tageBis, tagKey, uhr, wt, dm } from "../../../lib/organizer/zeit";
+  import { kernStand } from "../../../lib/lernen/zusatz";
 
   const faellig = $derived(lernen.anzahlFaellig());
   const kurse = $derived(KURSE.map((k) => ({ kopf: k, kurs: lernen.kurse[k.id] ?? null })).sort((a, b) => lernen.klausur(a.kopf).localeCompare(lernen.klausur(b.kopf))));
@@ -61,6 +62,12 @@
   const versatz = $derived(lernen.planVersatz.filter((v) => !v.nurRang));
   const vok = $derived(vokabelStand(KURSE.flatMap((k) => (lernen.kurse[k.id] ? vokabelnVon(lernen.kurse[k.id]!) : [])), lernen.stand, lernen.heute()));
   const laeufeVon = (id: string) => lernen.laeufe.filter((l) => l.kurs === id);
+  // Kernideen (80/20): Schritt 1 vor allem anderen – je Fach, wie viele schon sitzen, und mit welcher es weitergeht (nächste Klausur zuerst)
+  const kern = $derived(kurse.filter((x) => x.kurs?.kern && tageBis(lernen.klausur(x.kopf)) >= 0).map((x) => ({ ...x, st: kernStand(x.kurs!, lernen.stand) })).filter((x) => x.st.ideen.length));
+  const kernWeiter = $derived(kern.find((x) => x.st.naechste) ?? null);
+  const kernZahl = $derived(kern.reduce((a, x) => ({ ideen: a.ideen + x.st.ideen.length, sitzen: a.sitzen + x.st.sitzen }), { ideen: 0, sitzen: 0 }));
+  const kuerzel = (id: string) => ({ im: "IM", bwl: "BWL", rewe: "ReWe", mathe: "Mathe" })[id] ?? id;
+  const klausurKommt = $derived(kurse.some((x) => tageBis(lernen.klausur(x.kopf)) >= 0));
 </script>
 
 <header class="kopf">
@@ -83,6 +90,34 @@
     <span class="z-los"><Icon name="right" size={16} /></span>
   </a>
 {/each}
+
+{#if kern.length}
+  <section class="kern card">
+    <div class="k-kopf">
+      <span class="k-ic"><Icon name="key" size={19} /></span>
+      <span class="k-t"><small>Schritt 1 · Kernideen (80/20)</small><b>{kernZahl.sitzen === kernZahl.ideen ? "Alle Kernideen sitzen – weiter mit Schritt 2" : `${kernZahl.sitzen} von ${kernZahl.ideen} Kernideen sitzen`}</b><em>Die 20 % des Stoffs, die 80 % der Klausurpunkte bringen: zuerst verstehen, dann von leicht nach schwer abfragen.</em></span>
+      <a class="k-mehr" href="#/o/lernen/kernideen">Alle<Icon name="right" size={14} /></a>
+    </div>
+    <div class="k-faecher">
+      {#each kern as x (x.kopf.id)}
+        <a href={`#/o/lernen/kernideen/${x.kopf.id}`} style="--f: {x.kopf.farbe}" title={`${x.kopf.titel}: ${x.st.sitzen} von ${x.st.ideen.length} Kernideen sitzen`}>
+          <span class="k-f"><small>{kuerzel(x.kopf.id)}</small><b class="num">{x.st.sitzen}/{x.st.ideen.length}</b></span>
+          <span class="k-seg" aria-hidden="true">{#each x.st.ideen as s (s.l.id)}<i class:sitzt={s.sitzt} style="--w: {s.wert}"></i>{/each}</span>
+        </a>
+      {/each}
+    </div>
+    <div class="k-a">
+      {#if kernWeiter?.st.naechste}{@const s = kernWeiter.st.naechste}<a class="btn btn--primary org-primary" href={`#/o/lernen/${kernWeiter.kopf.id}/${s.l.id}`}><Icon name="play" size={13} fill />Weiter mit Kernidee {s.nr} · {kuerzel(kernWeiter.kopf.id)}</a>{/if}
+      <a class="btn" href="#/o/lernen/abfrage/kern"><Icon name="check" size={15} />Abfragen leicht → schwer</a>
+    </div>
+  </section>
+{:else if lernen.zusatzDa === "fehlt" && klausurKommt}
+  <a class="kern leise card" href="#/o/lernen/kernideen">
+    <span class="k-ic"><Icon name="key" size={19} /></span>
+    <span class="k-t"><small>Kernideen (80/20)</small><b>Noch nicht eingespielt</b><em>Die 20 % des Stoffs, die 80 % der Klausurpunkte bringen – als eigene Sparte, sobald die Datei da ist.</em></span>
+    <Icon name="right" size={16} />
+  </a>
+{/if}
 
 <div class="oben">
   <section class="heute card">
@@ -143,7 +178,7 @@
 {#if nf && eng}
   <a class="notfall card" class:an={sitzung.einst.notfall} href="#/o/lernen/notfall">
     <span class="n-ic"><Icon name="blitz" size={18} /></span>
-    <span class="n-t"><b>{sitzung.einst.notfall ? "Notfallplan ist aktiv" : "Es passt nicht mehr alles vor die Klausuren"}</b><small>{std(nf.bedarf)} Stoff offen, {std(nf.nutzbar)} Lernzeit dafür. {sitzung.einst.notfall ? "Dein Kalender plant zuerst, was die meisten Klausurpunkte bringt." : "Der Notfallplan zeigt je Fach, was die meisten Klausurpunkte bringt."}</small></span>
+    <span class="n-t"><b>{kern.length ? "Schritt 2 · " : ""}{sitzung.einst.notfall ? "Notfallplan ist aktiv" : "Es passt nicht mehr alles vor die Klausuren"}</b><small>{std(nf.bedarf)} Stoff offen, {std(nf.nutzbar)} Lernzeit dafür. {sitzung.einst.notfall ? "Dein Kalender plant zuerst, was die meisten Klausurpunkte bringt." : "Der Notfallplan zeigt je Fach, was die meisten Klausurpunkte bringt."}</small></span>
     <Icon name="right" size={16} />
   </a>
 {/if}
@@ -324,4 +359,25 @@
   .ziel .z-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--f) 20%, transparent); color: var(--f); }
   .ziel .z-t { display: grid; gap: 1px; min-width: 0; flex: 1; } .ziel .z-t small { color: var(--steel); font-size: 12.5px; } .ziel .z-t b { font-size: 16px; } .ziel .z-t em { font-style: normal; color: var(--text-2); font-size: 13.5px; }
   .ziel .z-los { flex: none; color: var(--steel); }
+  .kern { --k: #FF86B5; display: grid; gap: 12px; margin-bottom: 14px; padding: 16px; border-radius: 20px; border-color: color-mix(in srgb, var(--k) 42%, transparent); background: linear-gradient(150deg, color-mix(in srgb, var(--k) 13%, var(--panel)), var(--panel) 60%); }
+  .k-kopf { display: flex; align-items: center; gap: 12px; }
+  .k-ic { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--k) 22%, transparent); color: var(--k); }
+  .k-t { display: grid; gap: 1px; flex: 1; min-width: 0; line-height: 1.3; }
+  .k-t small { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: color-mix(in srgb, var(--k) 80%, var(--text-2)); }
+  .k-t b { font-size: 1.04rem; color: var(--text); }
+  .k-t em { font-style: normal; color: var(--text-2); font-size: .84rem; }
+  .k-mehr { display: inline-flex; align-items: center; gap: 3px; flex: none; min-height: 36px; padding: 0 4px; color: var(--steel); font-size: .84rem; text-decoration: none; }
+  .k-faecher { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .k-faecher a { display: grid; gap: 7px; padding: 9px 11px; border-radius: 13px; border: 1px solid color-mix(in srgb, var(--f) 35%, var(--line)); background: var(--bg-2); color: inherit; text-decoration: none; min-width: 0; }
+  .k-f { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .k-f small { color: var(--f); font-weight: 700; font-size: .76rem; }
+  .k-f b { color: var(--text); font-size: .95rem; }
+  .k-seg { display: flex; gap: 2px; }
+  .k-seg i { flex: 1; height: 5px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--f) 55%, transparent) calc(var(--w) * 100%), rgba(203, 215, 235, .1) calc(var(--w) * 100%)); }
+  .k-seg i.sitzt { background: var(--f); }
+  .k-a { display: flex; flex-wrap: wrap; gap: 8px; }
+  .kern.leise { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-style: dashed; background: var(--panel); text-decoration: none; color: inherit; }
+  .kern.leise > :global(svg:last-child) { flex: none; color: var(--steel); }
+  @media (hover: hover) and (pointer: fine) { .k-faecher a:hover { border-color: color-mix(in srgb, var(--f) 60%, var(--line)); } }
+  @media (max-width: 700px) { .k-faecher { grid-template-columns: repeat(2, minmax(0, 1fr)); } .k-a > :global(*) { flex: 1 1 auto; } }
 </style>
