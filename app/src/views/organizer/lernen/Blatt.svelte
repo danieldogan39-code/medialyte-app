@@ -10,6 +10,7 @@
   import { md, mdZeile } from "../../../lib/lernen/md";
   import { fachwoerter } from "../../../lib/lernen/fachwort";
   import { lies, merk } from "../../../lib/speicher";
+  import { daten } from "../../../lib/daten.svelte";
   import { KURSE, type KursId, type Lektion } from "../../../lib/lernen/typen";
   import { countdown, dm, tageBis, wt } from "../../../lib/organizer/zeit";
 
@@ -30,6 +31,14 @@
   const umschalten = () => { verdeckt = merk("lern:blatt-verdeckt", !verdeckt); offen = []; };
   const sichtbar = (id: string) => !verdeckt || offen.includes(id);
 
+  // fertig gesetztes PDF (A4, zum Ausdrucken) aus dem eigenen Speicher; fehlt es, hilft „Drucken“ → „Als PDF sichern“
+  const PDF_NAMEN: Record<KursId, string> = { im: "International-Management", bwl: "Allgemeine-BWL", rewe: "Externes-Rechnungswesen", mathe: "Wirtschaftsmathematik" };
+  let pdfLaedt = $state(false);
+  async function pdf() {
+    pdfLaedt = true;
+    try { if (!(await lernen.pdfOeffnen(`vorabend-${kid}`, `Vorabend-Blatt-${PDF_NAMEN[kid]}.pdf`))) daten.melden("Das PDF ist noch nicht da. Tipp: „Drucken“ und dann „Als PDF sichern“ wählen.", undefined, true); }
+    finally { pdfLaedt = false; }
+  }
   const formeln = (l: Lektion) => l.inhalt.filter((b) => b.t === "formel");
   const tage = $derived(tageBis(lernen.klausur(kopf)));
 </script>
@@ -51,7 +60,8 @@
       </div>
       <div class="knoepfe nodruck">
         <button class="btn" class:an={verdeckt} aria-pressed={verdeckt} onclick={umschalten}><Icon name="eye" size={15} />{verdeckt ? "Verdeckt: an" : "Verdeckt: aus"}</button>
-        <button class="btn" onclick={() => print()}><Icon name="download" size={15} />Drucken</button>
+        <button class="btn btn--primary org-primary" disabled={pdfLaedt} onclick={pdf}><Icon name="download" size={15} />{pdfLaedt ? "Öffnet …" : "Als PDF"}</button>
+        <button class="btn" onclick={() => print()}><Icon name="liste" size={15} />Drucken</button>
         {#if durch.length}<button class="btn btn--quiet" onclick={zuruecksetzen}><Icon name="refresh" size={15} />Häkchen löschen</button>{/if}
       </div>
     </header>
@@ -157,7 +167,16 @@
   .danach { margin-top: 12px; padding: 14px 16px; border-radius: 18px; display: grid; gap: 8px; }
   .empty { display: grid; gap: 10px; justify-items: center; padding: 40px 0; color: var(--text-2); }
 
+  /* Drucken: nur das Blatt, hell, ohne App-Rahmen (Seitenleiste, Leisten, Hintergrund) */
   @media print {
+    :global(body) { background: #fff !important; }
+    :global(body *) { visibility: hidden; }
+    .bl, .bl :global(*) { visibility: visible; color: #111 !important; background: transparent !important; box-shadow: none !important; }
+    .bl .card { border: 1px solid #bbb !important; }
+    .bl .idee { break-inside: avoid; }
+    .bl { position: absolute; left: 0; top: 0; width: 100%; color: #000; }
+    .bl :global(.md), .bl :global(li), .bl :global(small), .bl :global(b) { color: #000 !important; }
+    .bl :global(.fw) { text-decoration: none !important; border: 0 !important; }
     .nodruck { display: none !important; }
     .bl { max-width: none; }
     .card { box-shadow: none; background: #fff; color: #000; border: 1px solid #bbb; }

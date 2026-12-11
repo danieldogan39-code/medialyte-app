@@ -42,13 +42,31 @@ def lesen(pfad, priv):
     return name, json.dumps(daten, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+PDF_NAME = re.compile(r"^vorabend-(im|bwl|rewe|mathe)$")
+
+
+def pdf_lesen(pfad, priv):
+    """Ein PDF entschlüsseln und prüfen: (name, Bytes)"""
+    name = os.path.basename(pfad)[:-4]
+    if not PDF_NAME.match(name):
+        sys.exit(f"pdf/{os.path.basename(pfad)}: unbekannter Name")
+    roh = entschluesseln(open(pfad, "rb").read(), priv)
+    if roh[:2] == b"\x1f\x8b":
+        roh = gzip.decompress(roh)
+    if roh[:4] != b"%PDF":
+        sys.exit(f"pdf/{name}: keine PDF-Datei")
+    return name, roh
+
+
 def main():
     dateien = sorted(glob.glob("eingang-lernen/*.bin"))
-    if not dateien:
+    pdfs = sorted(glob.glob("eingang-lernen/pdf/*.bin"))
+    if not dateien and not pdfs:
         print("Nichts im Eingang.")
         return
     priv = privat_aus_secret(TOKEN)
     pakete = [lesen(pfad, priv) for pfad in dateien]
+    pdf_pakete = [pdf_lesen(pfad, priv) for pfad in pdfs]
 
     # Konten mit Lerninhalten: wer schon Kursdateien im eigenen Speicher hat
     konten = sorted({z["konto"] for z in sql("select distinct split_part(name, '/', 1) as konto from storage.objects "
@@ -64,6 +82,13 @@ def main():
             if code >= 300:
                 sys.exit(f"{name}: Hochladen fehlgeschlagen (HTTP {code})")
         print(f"✓ {name}: in {len(konten)} {'Konto' if len(konten) == 1 else 'Konten'} gelegt ({len(text) // 1024} KB)")
+    for name, roh in pdf_pakete:
+        for konto in konten:
+            code, _ = anfrage(f"{BASIS}/storage/v1/object/organizer/{konto}/lernen/pdf/{name}.pdf", "POST", roh,
+                              {**kopf, "Content-Type": "application/pdf", "x-upsert": "true", "cache-control": "no-cache"})
+            if code >= 300:
+                sys.exit(f"pdf/{name}: Hochladen fehlgeschlagen (HTTP {code})")
+        print(f"✓ pdf/{name}: in {len(konten)} {'Konto' if len(konten) == 1 else 'Konten'} gelegt ({len(roh) // 1024} KB)")
 
 
 if __name__ == "__main__":
