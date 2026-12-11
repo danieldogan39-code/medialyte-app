@@ -217,9 +217,10 @@ class Lernen {
   klausur(k: KursKopf): string {
     const fach = this.fach(k);
     const t = fach && org.termine.filter((x) => x.art === "klausur" && x.fach_id === fach.id).sort((a, b) => a.start.localeCompare(b.start)).find((x) => Date.parse(x.ende) > org.jetzt);
-    return t?.start ?? k.klausur;
+    return t?.start ?? k.klausur ?? KURSE.find((x) => x.id === k.id)?.klausur ?? "";
   }
-  fach(k: KursKopf) { const n = k.fach.map(norm); return org.faecher.find((f) => n.includes(norm(f.name)) || (f.name_lang && n.includes(norm(f.name_lang)))) ?? null; }
+  // Fachnamen aus dem Kurs, sonst aus der festen Liste (eine Kursdatei ohne „fach“ darf nicht jede Antwort scheitern lassen)
+  fach(k: KursKopf) { const n = (k.fach ?? KURSE.find((x) => x.id === k.id)?.fach ?? []).map(norm); return org.faecher.find((f) => n.includes(norm(f.name)) || (f.name_lang && n.includes(norm(f.name_lang)))) ?? null; }
   /** Letzter Wiederholungstag vor der Klausur */
   bis = (k: KursKopf) => tagKey(plusTage(new Date(this.klausur(k)), -1));
 
@@ -574,6 +575,15 @@ class Lernen {
     const url = data.signedUrl + (seite ? `#page=${seite}` : "");
     if (istDesktop()) { const { openUrl } = await import("@tauri-apps/plugin-opener"); await openUrl(url); }
     else window.open(url, "_blank", "noopener");
+  }
+  /** Fertiges PDF aus dem eigenen Speicher öffnen (z. B. das Vorabend-Blatt: lernen/pdf/vorabend-<fach>.pdf) */
+  async pdfOeffnen(name: string, dateiname?: string) {
+    const uid = auth.session?.user.id; if (!uid) return false;
+    const { data, error } = await sb.storage.from("organizer").createSignedUrl(`${uid}/lernen/pdf/${name}.pdf`, 3600, dateiname ? { download: dateiname } : undefined);
+    if (error || !data?.signedUrl) return false;
+    if (istDesktop()) { const { openUrl } = await import("@tauri-apps/plugin-opener"); await openUrl(data.signedUrl); }
+    else window.open(data.signedUrl, "_blank", "noopener");
+    return true;
   }
   /** Erste Folienangabe einer Quelle („Skript Folien 45–58“ → 45) */
   folie = (quelle?: string) => { const m = quelle?.match(/Folien?\s+(\d+)/i) ?? quelle?.match(/\bF\s?(\d+)/) ?? quelle?.match(/\bS(?:eiten?|\.)\s*(\d+)/); return m ? Number(m[1]) : undefined; };

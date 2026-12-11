@@ -84,7 +84,7 @@
         <button class="btn btn--quiet" onclick={() => (laeuft = false)}>Fertig</button>
       </div>
       {#if falsche.length}
-        <ul class="nach">{#each [...new Map(falsche.map((v) => [v.schluessel, v])).values()] as v (v.schluessel)}<li><b>{v.begriff}</b><span class="md">{@html mdZeile(v.erkl)}</span></li>{/each}</ul>
+        <ul class="nach">{#each [...new Map(falsche.map((v) => [v.schluessel, v])).values()] as v (v.schluessel)}<li><b>{@html mdZeile(v.begriff)}</b><span class="md">{@html mdZeile(v.erkl)}</span></li>{/each}</ul>
       {/if}
     </div>
   {:else}
@@ -138,7 +138,7 @@
             <li class:auf={offen === v.schluessel} style="--f: {kopfVon(v.kid).farbe}">
               <button aria-expanded={offen === v.schluessel} onclick={() => (offen = offen === v.schluessel ? null : v.schluessel)}>
                 <span class="st" class:neu={b < 0} class:gut={b >= 4} title={b < 0 ? "noch nie abgefragt" : `Kasten ${b} von 5`}>{#if b >= 4}<Icon name="check" size={11} />{/if}</span>
-                <b>{v.begriff}</b>{#if !kid}<small>{kopfVon(v.kid).titel}</small>{/if}<Icon name="down" size={14} />
+                <b>{@html mdZeile(v.begriff)}</b>{#if !kid}<small>{kopfVon(v.kid).titel}</small>{/if}<Icon name="down" size={14} />
               </button>
               {#if offen === v.schluessel}
                 <div class="erkl"><div class="md">{@html md(v.erkl)}</div><a href={`#/o/lernen/${v.kid}/${v.lektion}`}>{v.kapitel} · {v.lektionTitel}<Icon name="right" size={13} /></a></div>
