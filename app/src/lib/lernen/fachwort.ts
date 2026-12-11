@@ -34,8 +34,12 @@ type FwSpan = HTMLSpanElement & { __fw?: Fachwort };
 
 function markieren(wurzel: HTMLElement, liste: Fachwort[]) {
   const { re, nach } = index(liste);
-  const schon = new Set<Fachwort>();
-  wurzel.querySelectorAll<FwSpan>(".fw").forEach((s) => { if (s.__fw) schon.add(s.__fw); });
+  // data-fw="block" am Behälter: in jedem Textblock wieder markieren (lange Lektionen), sonst nur das erste Vorkommen insgesamt
+  const jeBlock = wurzel.dataset.fw === "block";
+  const block = (n: Node) => (jeBlock ? (n.parentElement?.closest(".md") ?? wurzel) : wurzel);
+  const schonIn = new Map<Element, Set<Fachwort>>();
+  const schon = (n: Node) => { const b = block(n); let x = schonIn.get(b); if (!x) schonIn.set(b, (x = new Set())); return x; };
+  wurzel.querySelectorAll<FwSpan>(".fw").forEach((s) => { if (s.__fw) schon(s).add(s.__fw); });
   const lauf = document.createTreeWalker(wurzel, NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
       const p = n.parentElement;
@@ -48,10 +52,11 @@ function markieren(wurzel: HTMLElement, liste: Fachwort[]) {
     const text = t.nodeValue ?? "";
     let teile: (string | FwSpan)[] | null = null, pos = 0, m: RegExpExecArray | null;
     re.lastIndex = 0;
+    const gesehen = schon(t);
     while ((m = re.exec(text))) {
       const f = nach.get(m[2].replace(/ /g, " "));
-      if (!f || schon.has(f)) continue;
-      schon.add(f);
+      if (!f || gesehen.has(f)) continue;
+      gesehen.add(f);
       const von = m.index + m[1].length, bis = m.index + m[0].length;
       const s = document.createElement("span") as FwSpan;
       s.className = "fw"; s.tabIndex = 0; s.__fw = f;

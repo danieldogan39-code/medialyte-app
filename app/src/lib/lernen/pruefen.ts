@@ -100,18 +100,29 @@ export function teilpunkte(f: Frage, a: Antwort): number {
 // ---------- Leitner-Kästen: 0 neu, 1 wackelig … 5 sitzt
 export const ABSTAND = [0, 1, 3, 7, 14, 30];   // Tage bis zur nächsten Wiederholung je Kasten
 
+/** Höchster Kasten, den man an einem Tag erreichen kann: Wer eine Frage am selben Tag zweimal hintereinander richtig hat, hat sie
+ *  im Kurzzeitgedächtnis – „sitzt“ (Kasten 4) heißt: an mehreren Tagen hintereinander richtig, ohne Hilfe und ohne Raten. */
+export const AM_TAG = 2;
+
 /** Neuer Stand nach einer Antwort. bis = letzter sinnvoller Wiederholungstag (Tag vor der Klausur) */
-export function weiter(s: Stand | undefined, schluessel: string, anteil: number, heute: string, bis?: string): Stand {
+export function weiter(s: Stand | undefined, schluessel: string, anteil: number, heute: string, bis?: string, jetzt = new Date()): Stand {
   const alt = s ?? { schluessel, box: 0, faellig: null, richtig: 0, falsch: 0, zuletzt: null };
+  // schon heute beantwortet (Ortszeit)? Dann steigt der Kasten höchstens bis AM_TAG
+  const zuletztTag = alt.zuletzt ? lokalerTag(new Date(alt.zuletzt)) : null, gleicherTag = zuletztTag === lokalerTag(jetzt);
   let box: number;
-  if (anteil >= 1) box = Math.min(5, alt.box + 1);
+  if (anteil >= 1) box = gleicherTag && alt.box >= AM_TAG ? alt.box : Math.min(5, alt.box + 1);
   else if (anteil > 0) box = Math.max(1, alt.box);       // teilweise: Kasten halten
   else box = 1;
-  const tage = anteil >= 1 ? ABSTAND[box] : anteil > 0 ? 1 : 0;
+  // Abstand bis zur nächsten Wiederholung; kurz vor der Klausur gestaucht (höchstens die Hälfte der Tage bis dahin), damit man bis dahin noch aufsteigen kann
+  let tage = anteil >= 1 ? ABSTAND[box] : anteil > 0 ? 1 : 0;
+  if (tage > 1 && bis && bis > heute) tage = Math.min(tage, Math.max(1, Math.floor(tageZwischen(heute, bis) / 2)));
+  if (anteil >= 1 && gleicherTag && box === alt.box && alt.faellig && alt.faellig > heute) tage = Math.max(1, tageZwischen(heute, alt.faellig));
   let faellig = plus(heute, tage);
   if (bis && bis > heute && faellig > bis) faellig = bis;  // vor der Klausur alles noch einmal sehen
-  return { schluessel, box, faellig, richtig: alt.richtig + (anteil >= 1 ? 1 : 0), falsch: alt.falsch + (anteil < 1 ? 1 : 0), zuletzt: new Date().toISOString() };
+  return { schluessel, box, faellig, richtig: alt.richtig + (anteil >= 1 ? 1 : 0), falsch: alt.falsch + (anteil < 1 ? 1 : 0), zuletzt: jetzt.toISOString() };
 }
+function lokalerTag(d: Date) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function tageZwischen(a: string, b: string) { return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5); }
 function plus(tag: string, n: number) {
   const [y, m, d] = tag.split("-").map(Number); const x = new Date(Date.UTC(y, m - 1, d + n));
   return x.toISOString().slice(0, 10);

@@ -10,6 +10,7 @@
   import { kernStand, vertiefung, type KernStatus } from "../../../lib/lernen/zusatz";
   import { pkt } from "../../../lib/lernen/klausur";
   import { md, mdZeile } from "../../../lib/lernen/md";
+  import { fachwoerter } from "../../../lib/lernen/fachwort";
   import { MARKEN, wichtigIn } from "../../../lib/lernen/marken";
   import { daten } from "../../../lib/daten.svelte";
   import { KURSE, type KursId } from "../../../lib/lernen/typen";
@@ -67,7 +68,7 @@
   </ol>
 {/snippet}
 
-<div class="ki">
+<div class="ki" use:fachwoerter={kid ? lernen.kurse[kid]?.glossar : null} data-fw="block">
   {#if fach}
     <a class="zurueck" href="#/o/lernen/kernideen"><Icon name="left" size={15} />Alle Kernideen</a>
   {:else}
