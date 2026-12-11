@@ -7,6 +7,7 @@
   import { istPraxis } from "../../../lib/lernen/pruefen";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
   import { md, mdZeile } from "../../../lib/lernen/md";
+  import { fachwoerter } from "../../../lib/lernen/fachwort";
   import { router } from "../../../lib/router.svelte";
   import { untrack } from "svelte";
   import { sitzung } from "../../../lib/organizer/sitzung.svelte";
@@ -72,7 +73,8 @@
 </script>
 
 <div class="lesebalken" style="--f: {kopf.farbe}" aria-hidden="true"><i style="transform: scaleX({fort})"></i></div>
-<div class="lek" style="--f: {kopf.farbe}">
+<!-- Fachwörter (auch Alltagswörter wie „Einlage“) überall in der Lektion antippbar: sehr einfache Erklärung, Einordnung, Beispiel -->
+<div class="lek" style="--f: {kopf.farbe}" use:fachwoerter={kurs?.glossar} data-fw="block">
   <nav class="brot"><a href="#/o/lernen">Lernen</a><Icon name="right" size={12} /><a href={"#/o/lernen/" + kid}>{kopf.titel}</a>{#if kern}<Icon name="right" size={12} /><a href={"#/o/lernen/kernideen/" + kid}>{x?.kapitel.titel}</a>{:else if x}<Icon name="right" size={12} /><span>{x.kapitel.titel}</span>{/if}</nav>
 
   {#if !kurs}

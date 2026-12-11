@@ -32,13 +32,19 @@
   // Hilfe: gezeigte Stufen, in Tabellen aufgedeckte Felder; geloest = Lösung angefordert, mitHilfe = richtig, aber nicht allein
   const stufen = $derived(modus === "lernen" ? hilfeStufen(frage, lektion, kurs === "mathe") : []);
   let gezeigt = $state(0), tabHilfe = $state(0), tabVoll = $state(false), geloest = $state(false), mitHilfe = $state(false);
+  // geraten: selbst angegeben, dass man unsicher war – richtig geraten zählt dann nur halb (kein Aufstieg im Kasten, kommt gleich nochmal)
+  let geraten = $state(false);
+  // Erst selbst denken: Bei Ankreuzfragen sind die Antworten zuerst verdeckt. Wer die Antwort im Kopf sucht, bevor er Auswahl sieht,
+  // merkt sie sich viel besser – und kann nicht nur „wiedererkennen“ oder raten.
+  let gedacht = $state(false);
+  const erstDenken = $derived(modus === "lernen" && frage.typ === "mc" && frage.optionen.length >= 3 && !gedacht);
   let tabelle = $state<{ aufdecken: () => boolean }>();
   const gestuft = $derived(modus === "lernen" && hatStufen(frage));
   const genutzt = $derived(gezeigt + tabHilfe);
 
   $effect(() => {
     frage; tab = []; wahl = []; wahrWahl = null; text = ""; soll = [["", ""]]; haben = [["", ""]]; aufgedeckt = false; freiText = ""; ergebnis = null;
-    gezeigt = 0; tabHilfe = 0; tabVoll = false; geloest = false; mitHilfe = false;
+    gezeigt = 0; tabHilfe = 0; tabVoll = false; geloest = false; mitHilfe = false; geraten = false; gedacht = false;
     zu = frage.typ === "zuordnen" ? frage.elemente.map(() => null) : [];
     folge = frage.typ === "reihe" ? [...ordnung] : [];
     if (frage.typ === "buchung") { soll = frage.soll.map(() => ["", ""] as [string, string]); haben = frage.haben.map(() => ["", ""] as [string, string]); }
@@ -77,7 +83,7 @@
     if (modus === "pruefung") { onfertig(anteil, a, 0); return; }
     // mit Hilfe gelöst zählt höchstens als halb gewusst (ein einfacher Tipp bei Ankreuzaufgaben kostet nichts)
     mitHilfe = gestuft && genutzt > 0 && anteil >= 1;
-    ergebnis = { anteil: gestuft && genutzt > 0 ? Math.min(anteil, 0.5) : anteil, a };
+    ergebnis = { anteil: (gestuft && genutzt > 0) || geraten ? Math.min(anteil, 0.5) : anteil, a };
   }
   function selbst(note: 0 | 1 | 2) { const a: Antwort = { typ: "selbst", note }; onfertig(bewerten(frage, a), a, 0); }
   function weiter() { if (ergebnis) onfertig(ergebnis.anteil, ergebnis.a, gestuft ? genutzt + (geloest ? 1 : 0) : 0); }
@@ -96,11 +102,12 @@
   $effect(() => {
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
+      if (erstDenken && (e.key === "Enter" || e.key === " ") && !t?.closest?.("input, textarea, select")) { e.preventDefault(); gedacht = true; return; }
       if (e.key === "Enter" && !e.shiftKey && !t?.closest?.("textarea")) { if (ergebnis) { e.preventDefault(); weiter(); } else if (bereit) { e.preventDefault(); pruefen(); } return; }
       if (t?.closest?.("input, textarea, select")) return;
       if (e.key.toLowerCase() === "h" && !e.metaKey && !e.ctrlKey && !e.altKey && stufen.length) { naechsteHilfe(); return; }
       const n = Number(e.key);
-      if (frage.typ === "mc" && n >= 1 && n <= ordnung.length) mcKlick(ordnung[n - 1]);
+      if (frage.typ === "mc" && !erstDenken && n >= 1 && n <= ordnung.length) mcKlick(ordnung[n - 1]);
       if (frage.typ === "wahr" && !ergebnis) { if (e.key === "1" || e.key.toLowerCase() === "r") wahrWahl = true; if (e.key === "2" || e.key.toLowerCase() === "f") wahrWahl = false; }
     };
     addEventListener("keydown", k); return () => removeEventListener("keydown", k);
@@ -114,7 +121,12 @@
   <div class="frage md">{@html md(frage.frage)}</div>
   {#if frage.material?.length}<div class="material">{#each frage.material as b}<Baustein {b} farbe="#8B7CF7" />{/each}</div>{/if}
 
-  {#if frage.typ === "mc"}
+  {#if frage.typ === "mc" && erstDenken}
+    <div class="denken">
+      <p><b>Erst selbst denken:</b> Sag dir die Antwort leise im Kopf, bevor du die Auswahl siehst. So bleibt sie viel besser hängen als durch Wiedererkennen.</p>
+      <button class="btn btn--primary org-primary" onclick={() => (gedacht = true)}>Ich habe eine Antwort im Kopf – Auswahl zeigen</button>
+    </div>
+  {:else if frage.typ === "mc"}
     {#if mehrere}<p class="hinweis">Mehrere Antworten sind richtig – wähle alle.</p>{/if}
     <div class="opts">
       {#each ordnung as i, n}
@@ -197,13 +209,15 @@
             {#if gestuft && gezeigt >= stufen.length}<button class="btn btn--s btn--quiet" onclick={loesungZeigen}>Lösung zeigen</button>{/if}
           </div>
         {/if}
+        {#if modus === "lernen"}<label class="geraten" title="Ehrlich sein lohnt sich: Geraten zählt nur halb, die Frage kommt gleich noch einmal."><input type="checkbox" bind:checked={geraten} />Unsicher / geraten</label>{/if}
         <button class="btn btn--primary org-primary" disabled={!bereit} onclick={pruefen}>{modus === "pruefung" ? "Antwort speichern" : "Prüfen"}</button>
       </div>
       {#if gestuft && genutzt > 0}<p class="hinweis hh">Mit Hilfe gelöst zählt als halb gewusst – die Aufgabe kommt morgen noch einmal.</p>{/if}
     {:else}
       <div class="rueck" role="status">
-        <b class="titel">{#if geloest}<Icon name="eye" size={18} />Lösung{:else if mitHilfe}<Icon name="check" size={18} />Richtig – mit Hilfe{:else if ergebnis.anteil === 1}<Icon name="check" size={18} />Richtig{:else}<Icon name="x" size={18} />Noch nicht{/if}</b>
-        {#if mitHilfe}<div class="md">Zählt als halb gewusst. Die Aufgabe kommt morgen noch einmal – dann ohne Hilfe.</div>
+        <b class="titel">{#if geloest}<Icon name="eye" size={18} />Lösung{:else if geraten && bewerten(frage, ergebnis.a) >= 1}<Icon name="check" size={18} />Richtig – aber geraten{:else if mitHilfe}<Icon name="check" size={18} />Richtig – mit Hilfe{:else if ergebnis.anteil === 1}<Icon name="check" size={18} />Richtig{:else}<Icon name="x" size={18} />Noch nicht{/if}</b>
+        {#if geraten && !mitHilfe && bewerten(frage, ergebnis.a) >= 1}<div class="md">Gut, dass du ehrlich warst: Es zählt als halb gewusst und kommt gleich noch einmal. Lies die Erklärung, damit du es beim nächsten Mal weißt.</div>
+        {:else if mitHilfe}<div class="md">Zählt als halb gewusst. Die Aufgabe kommt morgen noch einmal – dann ohne Hilfe.</div>
         {:else if geloest}<div class="md">{#if frage.typ === "tabelle"}Die richtigen Einträge stehen grün unter deinen.{:else}<span class="muted">Richtig ist:</span> {@html mdZeile(richtigText)}{/if} Die Aufgabe kommt gleich noch einmal.</div>
         {:else if frage.typ === "tabelle"}
           {@const n = gewertet(frage)}
@@ -290,4 +304,8 @@
   @media (max-width: 560px) { .bs { grid-template-columns: 1fr; } .anw { padding: 0; } .bs__z { grid-template-columns: 1fr 96px; } .hilfe-a { width: 100%; } .aktion > .btn--primary { flex: 1 1 auto; justify-content: center; } .hh { text-align: left; } }
   /* Angaben zur Aufgabe (z. B. Saldenliste): kompakt, damit Aufgabe und Eingabe nah beieinander bleiben */
   .material { display: grid; gap: 10px; font-size: .92em; }
+  .denken { display: grid; gap: 10px; justify-items: start; padding: 14px; border: 1px dashed var(--line, #ccc); border-radius: 12px; }
+  .denken p { margin: 0; font-size: 14px; line-height: 1.5; }
+  .geraten { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; opacity: .8; cursor: pointer; user-select: none; margin-left: auto; }
+  .geraten input { accent-color: var(--accent, #9b8cff); }
 </style>
