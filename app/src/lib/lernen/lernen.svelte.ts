@@ -13,7 +13,7 @@ import { beherrschung, weiter, type Antwort } from "./pruefen";
 import { lektionsDauer } from "./klausur";
 import { notfallplan, type NotEingabe, type Notfallplan } from "./notfall";
 import { erzeuge } from "./generator";
-import { istDesktop } from "../appupdate.svelte";
+import { pdfAusSpeicher } from "../pdf.svelte";
 import { sitzung } from "../organizer/sitzung.svelte";
 import { mitZusatz, zusatzLesen } from "./zusatz";
 import { KURSE, type Frage, type Kapitel, type Kurs, type KursId, type KursKopf, type Lektion, type Stand, type Zusatz } from "./typen";
@@ -567,23 +567,15 @@ class Lernen {
     return true;
   }
 
-  /** Original-Skript öffnen, auf Wunsch an einer Folie */
+  /** Original-Skript in der PDF-Ansicht der App öffnen, auf Wunsch an einer Folie */
   async skriptOeffnen(datei: string, seite?: number) {
     const uid = auth.session?.user.id; if (!uid) return;
-    const { data, error } = await sb.storage.from("organizer").createSignedUrl(`${uid}/skripte/${datei}`, 3600);
-    if (error || !data?.signedUrl) { daten.melden("Skript nicht gefunden", undefined, true); return; }
-    const url = data.signedUrl + (seite ? `#page=${seite}` : "");
-    if (istDesktop()) { const { openUrl } = await import("@tauri-apps/plugin-opener"); await openUrl(url); }
-    else window.open(url, "_blank", "noopener");
+    if (!(await pdfAusSpeicher("organizer", `${uid}/skripte/${datei}`, datei.split("/").pop(), seite))) daten.melden("Skript nicht gefunden", undefined, true);
   }
-  /** Fertiges PDF aus dem eigenen Speicher öffnen (z. B. das Vorabend-Blatt: lernen/pdf/vorabend-<fach>.pdf) */
+  /** Fertiges PDF aus dem eigenen Speicher in der PDF-Ansicht der App öffnen (z. B. das Vorabend-Blatt: lernen/pdf/vorabend-<fach>.pdf) */
   async pdfOeffnen(name: string, dateiname?: string) {
     const uid = auth.session?.user.id; if (!uid) return false;
-    const { data, error } = await sb.storage.from("organizer").createSignedUrl(`${uid}/lernen/pdf/${name}.pdf`, 3600, dateiname ? { download: dateiname } : undefined);
-    if (error || !data?.signedUrl) return false;
-    if (istDesktop()) { const { openUrl } = await import("@tauri-apps/plugin-opener"); await openUrl(data.signedUrl); }
-    else window.open(data.signedUrl, "_blank", "noopener");
-    return true;
+    return await pdfAusSpeicher("organizer", `${uid}/lernen/pdf/${name}.pdf`, dateiname ?? `${name}.pdf`);
   }
   /** Erste Folienangabe einer Quelle („Skript Folien 45–58“ → 45) */
   folie = (quelle?: string) => { const m = quelle?.match(/Folien?\s+(\d+)/i) ?? quelle?.match(/\bF\s?(\d+)/) ?? quelle?.match(/\bS(?:eiten?|\.)\s*(\d+)/); return m ? Number(m[1]) : undefined; };

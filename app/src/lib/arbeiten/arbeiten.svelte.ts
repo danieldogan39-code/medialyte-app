@@ -5,6 +5,7 @@ import { daten } from "../daten.svelte";
 import { lies, merk } from "../speicher";
 import { org } from "../organizer/org.svelte";
 import { istDesktop } from "../appupdate.svelte";
+import { istPdf, pdfAusSpeicher } from "../pdf.svelte";
 import { plusTage, tagKey } from "../organizer/zeit";
 import type { Arbeit, Datei, KiNutzung, Quelle, Regelwerk } from "./typen";
 
@@ -87,6 +88,8 @@ class Arbeiten {
   dateiAendern = (d: Datei, z: Partial<Datei>) => this.#sichern("dateien", "org_arbeit_dateien", { ...d, ...z });
   async dateiLoeschen(d: Datei) { if (await this.#sichern("dateien", "org_arbeit_dateien", d, true)) await sb.storage.from("organizer").remove([d.pfad]); }
   async oeffnen(d: Datei) {
+    // PDFs (Quellen, Vorgaben …) in der PDF-Ansicht der App, andere Dateien (z. B. .docx) im passenden Programm
+    if (istPdf(d.name, d.typ)) { if (!(await pdfAusSpeicher("organizer", d.pfad, d.name))) daten.melden("Datei nicht gefunden", undefined, true); return; }
     const { data, error } = await sb.storage.from("organizer").createSignedUrl(d.pfad, 3600);
     if (error || !data?.signedUrl) { daten.melden("Datei nicht gefunden", undefined, true); return; }
     if (istDesktop()) { const { openUrl } = await import("@tauri-apps/plugin-opener"); await openUrl(data.signedUrl); } else window.open(data.signedUrl, "_blank", "noopener");

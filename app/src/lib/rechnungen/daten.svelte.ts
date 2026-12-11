@@ -2,6 +2,7 @@
 // Jede Änderung geht sofort an den Server. Ohne Internet landet sie in einer Warteschlange auf dem Gerät
 // und wird automatisch übertragen, sobald wieder Netz da ist. PDFs abgeschlossener Belege bleiben offline verfügbar.
 import { sb } from "../supabase";
+import { pdfAnsicht } from "../pdf.svelte";
 import { SUPABASE_KEY, SUPABASE_URL } from "../config";
 import { DEFAULTS, totals, isOn, todayISO, positionsOf, type Posten } from "./kern";
 import type { Ausgabe } from "./steuer";
@@ -48,7 +49,6 @@ class Rechnungen {
   outbox = $state<Op[]>(readLS(OUTBOX_KEY, [])); failed = $state<Op[]>(readLS(FAILED_KEY, []));
   offline = $state(false); loaded = $state(false); syncedAt = $state<number | null>(null);
   offeneBlaetter = $state(0);   // offene Formulare: dann nicht neu zeichnen
-  pdf = $state<{ url: string; name: string } | null>(null);   // PDF-Ansicht im Programm
   #flushing: Promise<number> | null = null; #timer = 0; #kanal: ReturnType<typeof sb.channel> | null = null; #gestartet = false; #nachladen = 0;
 
   get small() { return isOn(this.settings.small_business); }
@@ -292,14 +292,7 @@ class Rechnungen {
     if (!blob && final) blob = await pdfStore.get(key);
     if (!blob) throw new Error(this.pendingFor(doc.id) ? "Das PDF gibt es, sobald die Änderung übertragen ist – dafür brauchst du Internet." : "Für dieses PDF brauchst du einmal Internet. Danach ist es auch offline auf dem Gerät.");
     const name = `${isQ ? "Angebot" : doc.kind === "storno" ? "Stornorechnung" : "Rechnung"}_${doc.number || "Entwurf"}.pdf`;
-    if (NATIVE) return openPdfNative(blob, name);
-    const file = new File([blob], name, { type: "application/pdf" });
-    const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
-    if (mobile && navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: name }); return; } catch (e: any) { if (e.name === "AbortError") return; }
-    }
-    if (this.pdf) URL.revokeObjectURL(this.pdf.url);
-    this.pdf = { url: URL.createObjectURL(file), name };   // Ansicht in der App, mit Speichern und Drucken
+    pdfAnsicht.zeigen({ blob, name });   // Ansicht in der App, mit Speichern/Teilen und Drucken
   }
   /** GoBD-Export für den Betriebsprüfer: ZIP mit CSV-Daten, index.xml (GDPdU), Protokoll und Original-PDFs */
   async gobdExport(von: string, bis: string) {
@@ -335,15 +328,5 @@ function groupsWithTotals(items: Posten[], R: Rechnungen) {
 }
 
 // Android-App: PDF als Datei ablegen und mit dem PDF-Programm des Handys öffnen
-async function openPdfNative(blob: Blob, name: string) {
-  const C = (window as any).Capacitor;
-  const plugin = (n: string) => C.Plugins[n] ||= C.registerPlugin(n);
-  const Filesystem = plugin("Filesystem"), FileOpener = plugin("FileOpener");
-  const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-  const w = await Filesystem.writeFile({ path: `pdf/${name}`, data, directory: "CACHE", recursive: true });
-  try { await FileOpener.open({ filePath: w.uri, contentType: "application/pdf", openWithDefault: true }); }
-  catch { throw new Error("Kein PDF-Programm gefunden. Installiere z. B. Google Drive oder Adobe Acrobat."); }
-}
-
 export const R = new Rechnungen();
 export { todayISO, positionsOf };

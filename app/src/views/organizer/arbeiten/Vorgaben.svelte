@@ -6,6 +6,7 @@
   import type { Arbeit, Regel } from "../../../lib/arbeiten/typen";
   import { sb } from "../../../lib/supabase";
   import { istDesktop } from "../../../lib/appupdate.svelte";
+  import { istPdf, pdfAusSpeicher } from "../../../lib/pdf.svelte";
 
   let { arbeit }: { arbeit: Arbeit } = $props();
   const rw = $derived(arbeiten.regelwerk);
@@ -20,6 +21,7 @@
   const manuell = $derived((rw?.regeln ?? []).filter((r) => r.pruefung !== "auto").length);
   function umschalten(r: Regel) { arbeiten.speichern({ ...arbeit, haken: { ...haken, [r.id]: !haken[r.id] } } as any); }
   async function vorlage(datei: string) {
+    if (istPdf(datei)) { await pdfAusSpeicher("organizer", `${arbeiten.uid}/arbeiten/${datei}`, datei.split("/").pop()); return; }
     const { data } = await sb.storage.from("organizer").createSignedUrl(`${arbeiten.uid}/arbeiten/${datei}`, 3600, { download: datei.includes("docx") ? datei.split("/").pop() : undefined });
     if (!data?.signedUrl) return;
     if (istDesktop()) { const { openUrl } = await import("@tauri-apps/plugin-opener"); await openUrl(data.signedUrl); } else window.open(data.signedUrl, "_blank", "noopener");

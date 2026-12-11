@@ -12,11 +12,13 @@
   import { fade } from "svelte/transition";
   import Rueckfrage from "./components/Rueckfrage.svelte";
   import { abmeldenFragen } from "./lib/abmelden";
+  import PdfAnsicht from "./components/PdfAnsicht.svelte";
 </script>
 
 <div class="aura" aria-hidden="true"><i></i><i></i><i></i></div>
 <Intro bereit={auth.bereit} />
 <Rueckfrage />
+{#if auth.session}<PdfAnsicht />{/if}
 {#if !auth.bereit}
   <div class="splash" aria-busy="true"><img src="./mono.svg" alt="" width="44" height="33"></div>
 {:else if !auth.session}

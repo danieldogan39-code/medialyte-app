@@ -11,6 +11,7 @@
   import { befehl } from "../lib/befehl";
   import { frage } from "../lib/frage.svelte";
   import { agent } from "../lib/agent.svelte";
+  import { pdfAusSpeicher } from "../lib/pdf.svelte";
 
   let { id }: { id: string } = $props();
   let b = $state<any>(lies("betrieb:" + id, null)), fehlt = $state(false);
@@ -37,12 +38,8 @@
   const sendetGerade = $derived(!!demo && daten.offen("brief_senden", demo.slug).length > 0);
   const vorschauGerade = $derived(!!demo && daten.offen("brief_vorschau", demo.slug).length > 0);
   const loeschtGerade = $derived(!!b && daten.offen("demo_loeschen", b.place_id).length > 0);
-  let pdfUrl = $state("");
-
   async function briefAnsehen() {
-    const { data, error } = await sb.storage.from("briefe").createSignedUrl(brief.pdf, 600);
-    if (error || !data) { daten.melden(fehler(error)); return; }
-    pdfUrl = data.signedUrl;
+    if (!(await pdfAusSpeicher("briefe", brief.pdf, `Brief ${b?.name ?? ""}.pdf`.replace(/[\\/:*?"<>|]/g, "")))) daten.melden("Der Brief ist nicht (mehr) da.");
   }
   async function briefSenden() {
     const e = agent.c.einstellungen, test = e && e.briefmodus !== "live";
@@ -123,10 +120,6 @@
             {#if brief.grund}<div><dt>Hinweis</dt><dd>{brief.grund}</dd></div>{/if}
           </dl>
         {:else}<p class="muted pad">Noch kein Brief.</p>{/if}
-        {#if pdfUrl}
-          <div class="pdf"><iframe src={pdfUrl} title="Brief als PDF"></iframe></div>
-          <div class="pdf__a"><a class="btn btn--s" href={pdfUrl} target="_blank" rel="noopener"><Icon name="external" size={15} />PDF öffnen</a><button class="btn btn--s btn--quiet" onclick={() => (pdfUrl = "")}>Schließen</button></div>
-        {/if}
       </section>
     </div>
     <Verlauf bezug="betrieb" {id} schreiben={auth.darf("akquise", true)} />
@@ -146,9 +139,6 @@
   .modus.test { background: rgba(231, 185, 74, .14); color: #EBC56B; }
   .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
   .del { color: #FF8080; }
-  .pdf { margin: 4px 20px 10px; border-radius: var(--radius-s); overflow: hidden; border: 1px solid var(--line); height: min(80vh, 900px); background: #fff; }
-  .pdf iframe { width: 100%; height: 100%; border: 0; }
-  .pdf__a { display: flex; gap: 8px; padding: 0 20px 14px; }
   .dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 20px; margin: 0; padding: 10px 20px 14px; }
   .dl div { display: grid; gap: 2px; min-width: 0; }
   .dl dt { font-size: .78rem; color: var(--steel); }
