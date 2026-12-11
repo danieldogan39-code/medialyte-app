@@ -192,6 +192,11 @@ function zusatzRegeln(id: string, roh: Kurs, k: Kurs, z: ZusatzKurs) {
     if (ki.punkte !== undefined && !(typeof ki.punkte === "number" && ki.punkte >= 0 && ki.punkte <= 100)) F(ol + "/kern.punkte", "muss eine Zahl von 0 bis 100 sein");
     if (ki.bereich !== undefined && (!Array.isArray(ki.bereich) || ki.bereich.some((b) => !Array.isArray(b) || b.length !== 2 || !b.every((x) => Number.isInteger(x) && x > 0) || b[0] > b[1])))
       F(ol + "/kern.bereich", "muss eine Liste von [von, bis] (ganze Seitenzahlen, von ≤ bis) sein");
+    const lw = ki.lernweg;
+    if (lw !== undefined) {
+      for (const f of ["einfach", "fach", "hilft"] as const) { if (typeof lw[f] !== "string" || !lw[f].trim()) F(`${ol}/lernweg.${f}`, "fehlt"); else formeln(`${ol}/lernweg.${f}`, lw[f]); }
+      for (const f of ["erkennen", "merken", "aneignen"] as const) { if (!Array.isArray(lw[f]) || !lw[f].length || lw[f].some((t) => typeof t !== "string" || !t.trim())) F(`${ol}/lernweg.${f}`, "muss eine nicht leere Liste aus Texten sein"); else lw[f].forEach((t) => formeln(`${ol}/lernweg.${f}`, t)); }
+    } else W(ol, "Lernweg (kern.lernweg) fehlt");
   }
   // Klausurkarte: jede Kernidee, auf die sie zeigt, muss es geben (eingemischt, also nicht wegen gleicher ID weggefallen)
   const ideen = new Set(kernideen(k).map((l) => l.id));
@@ -200,7 +205,8 @@ function zusatzRegeln(id: string, roh: Kurs, k: Kurs, z: ZusatzKurs) {
     const oe = `${o}/karte[${i}]`;
     if (!e.titel?.trim()) F(oe, "Titel fehlt"); else formeln(oe, e.titel);
     if (!(e.punkte > 0)) F(oe, "Punkte müssen größer als 0 sein");
-    formeln(oe, e.text);
+    formeln(oe, e.text); formeln(oe, e.muster);
+    if (e.chance !== undefined && !["hoch", "mittel", "gering"].includes(e.chance)) F(oe, "chance muss hoch, mittel oder gering sein");
     for (const x of e.ideen) if (!ideen.has(x)) F(oe, `Kernidee ${x} gibt es nicht`);
     summe += e.punkte || 0; if (e.ideen.length) mit += e.punkte || 0;
   }

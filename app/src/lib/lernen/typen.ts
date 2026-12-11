@@ -120,9 +120,13 @@ export type Lektion = {
 };
 /** Kernidee (80/20): kurz = die Idee in einem Satz, schliesst = welche Klausuraufgaben sie aufschließt, punkte = Klausurpunkte (von 100), die daran hängen,
  *  bereich = Skriptseiten [von, bis], die sie verdichtet (darüber findet die App die Lektionen zum Vertiefen) */
-export type KernInfo = { kurz: Md; schliesst: Md; punkte?: number; bereich?: [number, number][] };
+export type KernInfo = { kurz: Md; schliesst: Md; punkte?: number; bereich?: [number, number][]; lernweg?: Lernweg };
+/** So eignest du dir eine Kernidee an: zwei Erklärungen (einfach und in Klausursprache), woran du sie in der Klausur erkennst,
+ *  Merkhilfen, die Lernschritte und wie sie dir Punkte bringt */
+export type Lernweg = { einfach: Md; fach: Md; erkennen: Md[]; merken: Md[]; aneignen: Md[]; hilft: Md };
 /** Klausurkarte der Kernideen: ein Teil der Klausur mit seinen Punkten und den Kernideen, die ihn aufschließen */
-export type KernKarte = { titel: string; punkte: number; ideen: string[]; text?: Md };
+/** muster: das Prinzip hinter der Aufgabe (was wird wie abgefragt) – gilt auch, wenn die Inhalte wechseln · chance: wie sicher dieses Muster wieder drankommt */
+export type KernKarte = { titel: string; punkte: number; ideen: string[]; text?: Md; muster?: Md; chance?: "hoch" | "mittel" | "gering" };
 /** Kernideen eines Fachs (Sparte „Kernideen (80/20)“): Einleitung, Klausurkarte und die Kernideen in Lernreihenfolge */
 export type KernPaket = { titel?: string; text: Md; karte?: KernKarte[]; lektionen: Lektion[] };
 /** Zusatz zu einem Kurs (zusatz.ts): Kernideen vorn, weitere Kapitel (z. B. eine Übungsklausur) hinten, Fachwörter und Marken-Legenden dazu */

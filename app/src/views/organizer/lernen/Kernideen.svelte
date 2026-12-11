@@ -132,6 +132,7 @@
                 <span class="kt2">
                   <b>{@html mdZeile(x.e.titel)}</b>
                   {#if x.e.text}<small>{@html mdZeile(x.e.text)}</small>{/if}
+                  {#if x.e.muster}<small class="muster"><b>Prinzip{x.e.chance ? ` · kommt ${x.e.chance === "hoch" ? "sehr wahrscheinlich" : x.e.chance === "mittel" ? "wahrscheinlich" : "vielleicht"} wieder` : ""}:</b> {@html mdZeile(x.e.muster)}</small>{/if}
                   <span class="chips">
                     {#each x.ideen as s (s.l.id)}<a class="chip" class:sitzt={s.sitzt} class:halb={!s.sitzt && (s.gelesen || s.wert > 0)} href={ziel(kopf.id, s)} title={`${s.l.titel} · ${status(s)}`}><i class="num">{s.nr}</i><span>{s.l.titel}</span></a>{/each}
                     {#if !x.ideen.length}<em>ohne eigene Kernidee – kommt im Notfallplan dran</em>{/if}
@@ -418,4 +419,5 @@
     .fk-a > :global(*) { flex: 1 1 auto; }
     .i-a { width: 100%; } .i-a > :global(*) { flex: 1 1 0; }
   }
+  .muster b { font-weight: 600; }
 </style>

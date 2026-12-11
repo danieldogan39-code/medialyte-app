@@ -61,6 +61,7 @@
   // wofür die Lektion in der Klausur zählt
   const wert = $derived.by(() => { if (!kurs || !x) return null; const e = ertrag(kurs, lernen.stand).get(id); const info = teileVon(kurs); return e && e.gesamt >= 0.05 ? { e, sicher: info.sicher, summe: info.summe } : null; });
   // Kernidee (80/20): Nummer unter den Kernideen, Nachbarn nur unter den Kernideen, Lektionen zum Vertiefen
+  let erklaerung = $state<"einfach" | "fach">("einfach");
   const kern = $derived.by(() => {
     if (!kurs || !x || x.lektion.art !== "kern") return null;
     const alle = kernideen(kurs), i = alle.findIndex((l) => l.id === id);
@@ -89,6 +90,22 @@
           <p class="k-kurz">{@html mdZeile(l.kern.kurz)}</p>
           <p class="k-auf"><b>Schließt auf</b>{@html mdZeile(l.kern.schliesst)}{#if l.kern.punkte} <em class="num">≈ {pkt(l.kern.punkte)} von 100 Klausurpunkten</em>{/if}</p>
         </div>
+        {#if l.kern.lernweg}
+          {@const lw = l.kern.lernweg}
+          <section class="lw">
+            <div class="lw-tabs" role="tablist">
+              <button role="tab" aria-selected={erklaerung === "einfach"} class:on={erklaerung === "einfach"} onclick={() => (erklaerung = "einfach")}>Ganz einfach</button>
+              <button role="tab" aria-selected={erklaerung === "fach"} class:on={erklaerung === "fach"} onclick={() => (erklaerung = "fach")}>In Klausursprache</button>
+            </div>
+            <div class="md lw-erkl">{@html md(erklaerung === "einfach" ? lw.einfach : lw.fach)}</div>
+            <div class="lw-grid">
+              <div><b><Icon name="search" size={13} />Woran du sie in der Klausur erkennst</b><ul>{#each lw.erkennen as t, i (i)}<li>{@html mdZeile(t)}</li>{/each}</ul></div>
+              <div><b><Icon name="key" size={13} />So merkst du sie dir</b><ul>{#each lw.merken as t, i (i)}<li>{@html mdZeile(t)}</li>{/each}</ul></div>
+            </div>
+            <div class="lw-weg"><b><Icon name="check" size={13} />So eignest du sie dir an</b><ol>{#each lw.aneignen as t, i (i)}<li>{@html mdZeile(t)}</li>{/each}</ol></div>
+            <p class="lw-hilft"><b>Was sie dir bringt</b>{@html mdZeile(lw.hilft)}</p>
+          </section>
+        {/if}
       {/if}
       {#if wert}<p class="kp" title="Gewichtet nach den Punkten der Klausur – Einzelheiten unter „Stand je Klausurteil“ auf der Fachseite"><Icon name="target" size={13} />Zählt für: {wert.e.teile.map((t) => t.titel).join(" und ")} · {wert.sicher ? "etwa" : "geschätzt"} {pkt(wert.e.gesamt)} von {wert.summe} Klausurpunkten{wert.e.offen < wert.e.gesamt - 0.05 ? `, ${pkt(wert.e.offen)} davon noch offen` : ""}</p>{/if}
       <div class="ziel"><b>Danach kannst du</b><div class="md">{@html md(l.ziel)}</div></div>
@@ -235,4 +252,12 @@
   .nachbar small { color: var(--steel); font-size: .74rem; }
   .nachbar .r { text-align: right; margin-left: auto; }
   @media (max-width: 560px) { .nachbar { flex-direction: column; } .nachbar a { max-width: none; } .nachbar .r { justify-content: space-between; } }
+  .lw { --k: #FF86B5; display: grid; gap: 10px; margin-top: 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); }
+  .lw-tabs { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--k) 8%, transparent); justify-self: start; }
+  .lw-tabs button { border: 0; background: none; color: inherit; font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px; cursor: pointer; opacity: .75; }
+  .lw-tabs button.on { background: color-mix(in srgb, var(--k) 28%, var(--panel)); opacity: 1; font-weight: 600; }
+  .lw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+  .lw b { display: flex; align-items: center; gap: 6px; font-size: 13px; color: color-mix(in srgb, var(--k) 70%, var(--text, #fff)); }
+  .lw ul, .lw ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+  .lw-hilft { margin: 0; font-size: 14px; } .lw-hilft b { display: inline-flex; margin-right: 6px; }
 </style>
