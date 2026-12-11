@@ -117,6 +117,9 @@
           <div class="fk-a">
             {#if st.naechste}<a class="btn btn--primary org-primary" href={ziel(kopf.id, st.naechste)}><Icon name="play" size={13} fill />Weiter mit Kernidee {st.naechste.nr}</a>{/if}
             <a class="btn" class:btn--primary={!st.naechste} class:org-primary={!st.naechste} href={`#/o/lernen/abfrage/kern/${kopf.id}`}><Icon name="check" size={15} />Abfragen leicht → schwer</a>
+            <a class="btn" href={`#/o/lernen/abfrage/kern/${kopf.id}/methode`} title="Fragen aus allen Kernideen gemischt: Erst erkennst du, welche Kernidee gefragt ist, dann löst du die Aufgabe."><Icon name="wechsel" size={15} />Gemischt: Methode erkennen</a>
+            <a class="btn" href={`#/o/lernen/blatt/${kopf.id}`} title="Alle Kernideen auf einer Seite zum Durchgehen am Abend vor der Klausur"><Icon name="liste" size={15} />Vorabend-Blatt</a>
+            <a class="btn" href={`#/o/lernen/pruefung/${kopf.id}`} title="Probeklausur nach dem echten Bauplan, mit Uhr"><Icon name="clock" size={15} />Probeklausur</a>
           </div>
         </div>
       </header>
@@ -260,6 +263,8 @@
               <div class="fk-a2">
                 <a class="mini" href={`#/o/lernen/abfrage/kern/${x.kopf.id}`}><Icon name="check" size={14} />Leicht → schwer</a>
                 <a class="mini" href={`#/o/lernen/kernideen/${x.kopf.id}`}><Icon name="target" size={14} />Klausurkarte</a>
+                <a class="mini" href={`#/o/lernen/blatt/${x.kopf.id}`}><Icon name="liste" size={14} />Vorabend-Blatt</a>
+                <a class="mini" href={`#/o/lernen/abfrage/kern/${x.kopf.id}/methode`}><Icon name="wechsel" size={14} />Methode erkennen</a>
               </div>
             {:else}
               <p class="fk-p">{x.kurs ? "Für dieses Fach sind noch keine Kernideen eingespielt." : lernen.fehlt.includes(x.kopf.id) ? "Die Inhalte werden noch vorbereitet." : "Lädt …"}</p>

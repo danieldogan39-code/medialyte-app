@@ -18,7 +18,8 @@
   const kopf = KURSE.find((k) => k.id === kid)!;
   const kurs = $derived(lernen.kurse[kid] ?? null);
   // quelle: Lernstand-Schlüssel der Rechenaufgabe, aus der eine Auswahlfrage gebaut wurde (nur für die Reihenfolge – gewertet wird sie im Lernstand nicht)
-  type E = { lektion: Lektion; frage: Frage; schluessel: string | null; punkte: number; erreicht?: number; quelle?: string };
+  // teil: Klausurteil der Probeklausur nach Bauplan; seed: Zahlen einer erzeugten Rechenaufgabe (Schlüssel „gen:…“, fürs Fehlerheft)
+  type E = { lektion: Lektion; frage: Frage; schluessel: string | null; punkte: number; erreicht?: number; quelle?: string; teil?: string; seed?: number };
   const zz = $derived(zid ? kurs?.ziele?.find((x) => x.id === zid) ?? null : null);
 
   let phase = $state<"start" | "laeuft" | "ende">("start");
@@ -34,13 +35,40 @@
     for (const c of k.kapitel) for (const l of c.lektionen) {
       if (l.art === "uebung") continue;   // die großen Original-Übungen sprengen die Zeit einer Simulation
       for (const f of l.fragen) if (!(ohneAnkreuzen && ankreuzen(f))) pool.push({ lektion: l, frage: f, schluessel: lernen.key(kid, l.id, f.id), punkte: punkteVon(f) });
-      for (const g of l.generatoren ?? []) { const seed = Math.floor(Math.random() * 2 ** 31), f = { ...erzeuge(g, seed), id: `${g.id}-${seed}` }; pool.push({ lektion: l, frage: f, schluessel: null, punkte: punkteVon(f) }); }
+      for (const g of l.generatoren ?? []) { const seed = Math.floor(Math.random() * 2 ** 31), f = { ...erzeuge(g, seed), id: `${g.id}-${seed}` }; pool.push({ lektion: l, frage: f, schluessel: `gen:${kid}/${l.id}/${g.id}`, seed, punkte: punkteVon(f) }); }
     }
     // je Kapitel anteilig ziehen, damit der ganze Stoff vorkommt
     const nachKap = k.kapitel.map((c) => { const ids = new Set(c.lektionen.map((l) => l.id)); return pool.filter((e) => ids.has(e.lektion.id)).sort(() => Math.random() - 0.5); });
     const out: E[] = []; let i = 0;
     while (out.length < Math.min(anzahl, pool.length)) { const t = nachKap[i % nachKap.length]; if (t.length) out.push(t.pop()!); i++; if (i > anzahl * 20) break; }
     return out.sort(() => Math.random() - 0.5);
+  }
+  // ---------- Probeklausur nach dem echten Bauplan: Die Klausurkarte der Kernideen sagt, welche Aufgabe wie viele Punkte hat und welche
+  // Kernideen dazu gehören. Je Teil kommen passende Aufgaben (zum Schreiben und Rechnen zuerst, schwere zuerst, Rechenaufgaben mit neuen Zahlen),
+  // die Punkte werden auf die echten Punkte des Teils umgerechnet, die Zeit ist die echte Klausurzeit. Falsches kommt wie immer ins Fehlerheft.
+  const bauplan = $derived(kurs?.kern?.karte?.filter((e) => e.ideen.length) ?? []);
+  const minutenIn = (t?: string) => { const m = /(\d{2,3})\s*Minuten/.exec(t ?? ""); return m ? Number(m[1]) : null; };
+  const bauMin = $derived(minutenIn(kurs?.kern?.text) ?? minutenIn(kurs?.format) ?? 120);
+  const bauPunkte = $derived(bauplan.reduce((n, e) => n + e.punkte, 0));
+  let probe = $state(false);
+  function probeZusammenstellen(): E[] {
+    const k = kurs!, alleL = k.kapitel.flatMap((c) => c.lektionen), schon = new Set<string>(), out: E[] = [];
+    for (const e of bauplan) {
+      const pool: E[] = [];
+      for (const l of e.ideen.map((i) => alleL.find((x) => x.id === i)).filter((x): x is Lektion => !!x)) {
+        for (const f of l.fragen) pool.push({ lektion: l, frage: f, schluessel: lernen.key(kid, l.id, f.id), punkte: punkteVon(f), teil: e.titel });
+        for (const g of l.generatoren ?? []) { const seed = Math.floor(Math.random() * 2 ** 31), f = { ...erzeuge(g, seed), id: `${g.id}-${seed}` }; pool.push({ lektion: l, frage: f, schluessel: `gen:${kid}/${l.id}/${g.id}`, seed, punkte: punkteVon(f), teil: e.titel }); }
+      }
+      const rang = (x: E) => (ankreuzen(x.frage) ? 20 : 0) + (3 - stufeVon(x.frage)) * 4 + (x.frage.typ === "karte" ? 3 : 0);
+      const frei = pool.filter((x) => !schon.has(x.schluessel!)).sort(() => Math.random() - 0.5).sort((a, b) => rang(a) - rang(b));
+      const wahl: E[] = []; let summe = 0;
+      for (const x of frei) { if (wahl.length >= 3 || (wahl.length && summe >= e.punkte * 0.75)) break; if (wahl.some((y) => y.schluessel === x.schluessel)) continue; wahl.push(x); summe += x.punkte; }
+      if (!wahl.length) continue;
+      // auf die echten Punkte des Teils umrechnen (halbe Punkte), der letzte bekommt den Rest
+      let vergeben = 0;
+      wahl.forEach((x, i) => { const p = i === wahl.length - 1 ? e.punkte - vergeben : Math.max(0.5, Math.round((x.punkte / summe) * e.punkte * 2) / 2); vergeben += p; x.punkte = p; schon.add(x.schluessel!); out.push(x); });
+    }
+    return out;
   }
   // Kurztest: nur Single-Choice-Fragen aus gewählten Kapiteln, je 0,5 Punkte – wie die Bonus-Tests in der Vorlesung
   let kurz = $state(false), kapWahl = $state<string[]>([]);
@@ -90,10 +118,10 @@
       .filter((e) => { const n = jeLektion.get(e.lektion.id) ?? 0; if (n >= 3) return false; jeLektion.set(e.lektion.id, n + 1); return true; })
       .slice(0, anzahl).sort((a, b) => platz(a) - platz(b) || stufeVon(a.frage) - stufeVon(b.frage));
   }
-  function starten(anzahl: number, min: number, alsKurztest = false, alsUeben = false) {
-    kurz = alsKurztest; ueben = alsUeben;
-    liste = alsUeben ? uebenZusammenstellen(anzahl) : alsKurztest ? kurzZusammenstellen(anzahl) : zusammenstellen(anzahl); pos = 0; phase = "laeuft"; beginn = Date.now(); ende = beginn + min * 60_000; rest = min * 60;
-    besuch = sitzung.betreten(kursZiel(kid, "pruefung", alsKurztest ? "Kurztest" : "Prüfungssimulation", router.pfad));   // Lernzeit läuft mit, ohne Pausen-Unterbrechung
+  function starten(anzahl: number, min: number, alsKurztest = false, alsUeben = false, alsProbe = false) {
+    kurz = alsKurztest; ueben = alsUeben; probe = alsProbe;
+    liste = alsProbe ? probeZusammenstellen() : alsUeben ? uebenZusammenstellen(anzahl) : alsKurztest ? kurzZusammenstellen(anzahl) : zusammenstellen(anzahl); pos = 0; phase = "laeuft"; beginn = Date.now(); ende = beginn + min * 60_000; rest = min * 60;
+    besuch = sitzung.betreten(kursZiel(kid, "pruefung", alsKurztest ? "Kurztest" : alsProbe ? "Probeklausur" : "Prüfungssimulation", router.pfad));   // Lernzeit läuft mit, ohne Pausen-Unterbrechung
     if (!alsUeben) uhr = setInterval(() => { rest = Math.max(0, Math.round((ende - Date.now()) / 1000)); if (!rest) abschliessen(); }, 1000) as unknown as number;
   }
   let besuch = 0;
@@ -101,7 +129,7 @@
 
   function antwort(anteil: number, a?: Antwort) {
     const e = liste[pos]; liste[pos] = { ...e, erreicht: anteil * e.punkte };
-    if (e.schluessel) lernen.antwort(kopf, e.schluessel, anteil >= 1 ? 1 : anteil > 0 ? 0.5 : 0, { antwort: a });
+    if (e.schluessel) lernen.antwort(kopf, e.schluessel, anteil >= 1 ? 1 : anteil > 0 ? 0.5 : 0, { antwort: a, seed: e.schluessel.startsWith("gen:") ? e.seed : undefined });
     pos++; scrollTo({ top: 0 });
     if (pos >= liste.length) abschliessen();
   }
@@ -118,6 +146,9 @@
   }
   const summe = () => liste.reduce((n, e) => n + (e.erreicht ?? 0), 0);
   const max = () => liste.reduce((n, e) => n + e.punkte, 0);
+  // was jetzt im Fehlerheft steht (falsch oder nur teilweise richtig)
+  const imHeft = () => liste.filter((e) => e.schluessel && e.erreicht != null && e.erreicht < e.punkte).length;
+  const teile = () => { const m = new Map<string, { p: number; e: number }>(); for (const e of liste) if (e.teil) { const x = m.get(e.teil) ?? { p: 0, e: 0 }; x.p += e.punkte; x.e += e.erreicht ?? 0; m.set(e.teil, x); } return [...m]; };
   const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 </script>
 
@@ -144,6 +175,13 @@
         {/if}
       </div>
       {/if}
+      {#if !zz && bauplan.length}
+        <div class="kurz probe">
+          <b>Probeklausur wie echt: {bauPunkte} Punkte in {bauMin} Minuten</b>
+          <span class="muted">Genau nach dem Bauplan der echten Klausur ({bauplan.length} Aufgabenteile, gleiche Punkte, gleiche Reihenfolge). Keine Hilfe, die Uhr läuft. Rechenaufgaben kommen mit neuen Zahlen. Was du falsch oder nur halb hast, kommt danach automatisch ins Fehlerheft.</span>
+          <button class="btn btn--primary org-primary" disabled={!kurs} onclick={() => starten(0, bauMin, false, false, true)}><Icon name="clock" size={14} />Probeklausur starten</button>
+        </div>
+      {/if}
       {#if kurs && !ohneAnkreuzen}
         <div class="kurz">
           <b>Kurztest: {kurzFragen} Single-Choice-Fragen in {kurzMin} Minuten</b>
@@ -161,7 +199,7 @@
     </section>
   {:else if phase === "laeuft" && liste[pos]}
     <div class="leiste">
-      <span class="num zahl">Aufgabe {pos + 1} von {liste.length} · {liste[pos].punkte.toLocaleString("de-DE")} P.</span>
+      <span class="num zahl">Aufgabe {pos + 1} von {liste.length} · {liste[pos].punkte.toLocaleString("de-DE")} P.{#if liste[pos].teil} · {liste[pos].teil}{/if}</span>
       {#if ueben}<span class="uhr num">ohne Uhr</span>{:else}<span class="uhr num" class:knapp={rest < 300}><Icon name="clock" size={15} />{mmss(rest)}</span>{/if}
       <button class="btn btn--s" onclick={abschliessen}>{ueben ? "Beenden" : "Abgeben"}</button>
     </div>
@@ -182,6 +220,14 @@
       {:else}
       <b>{Math.round(summe() * 10) / 10} von {max()} Punkten · Note ≈ {note(q)} · {mmss(dauer)} Min.</b>
       <p class="muted">{q >= 0.5 ? "Bestanden – jetzt die Fehler unten nacharbeiten." : "Noch nicht bestanden. Arbeite die Lektionen mit Fehlern nach und wiederhole die Simulation in ein paar Tagen."} Die Note ist nur eine Schätzung nach der üblichen Skala (50 % = 4,0).</p>
+      {#if probe && teile().length}
+        <table class="teile">
+          <thead><tr><th>Aufgabenteil</th><th>Punkte</th></tr></thead>
+          <tbody>{#each teile() as [t, x] (t)}<tr class:schwach={x.e < x.p * 0.5}><td>{t}</td><td class="num">{(Math.round(x.e * 10) / 10).toLocaleString("de-DE")} / {x.p.toLocaleString("de-DE")}</td></tr>{/each}</tbody>
+        </table>
+      {/if}
+      {#if imHeft()}<p class="muted"><b>{imHeft()} {imHeft() === 1 ? "Aufgabe steht" : "Aufgaben stehen"} jetzt im Fehlerheft.</b> Dort kannst du sie gezielt wiederholen; Rechenaufgaben kommen mit neuen Zahlen.</p>
+        <a class="btn btn--primary org-primary" href={"#/o/lernen/abfrage/fehler/" + kid}><Icon name="heft" size={15} />Fehler jetzt wiederholen</a>{/if}
       {/if}
     </section>
     <h2>Auswertung</h2>
@@ -220,6 +266,12 @@
   .kurz { display: grid; justify-items: center; gap: 8px; width: 100%; max-width: 560px; padding: 14px; border-radius: 16px; border: 1px dashed var(--line-2); margin-bottom: 6px; }
   .kurz > b { color: var(--text); }
   .kurz > span { font-size: .88rem; }
+  .probe { border-style: solid; border-color: color-mix(in srgb, var(--f) 50%, var(--line)); background: color-mix(in srgb, var(--f) 7%, transparent); }
+  .teile { width: 100%; max-width: 520px; border-collapse: collapse; font-size: .88rem; margin-top: 6px; text-align: left; }
+  .teile th, .teile td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .teile th { color: var(--steel); font-weight: 600; font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; }
+  .teile td.num { text-align: right; white-space: nowrap; }
+  .teile tr.schwach td { color: #F27A6A; }
   .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 2px 0; }
   .chips button { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: none; color: var(--text-2); font: inherit; font-size: .84rem; cursor: pointer; }
   .chips button.on { border-color: var(--f); background: color-mix(in srgb, var(--f) 20%, transparent); color: var(--text); }
