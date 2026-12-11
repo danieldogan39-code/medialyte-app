@@ -3,7 +3,7 @@
   // „Das zuerst“ und „Wenn Zeit bleibt“. Gerechnet wird immer (notfall.ts); auf Knopfdruck ordnet sich der Kalender danach.
   import Icon from "../../../components/Icon.svelte";
   import { lernen } from "../../../lib/lernen/lernen.svelte";
-  import { BESTEHEN, RESERVE, ZIEL, type NotEintrag, type NotKurs } from "../../../lib/lernen/notfall";
+  import { BESTEHEN, KERN, RESERVE, ZIEL, type NotEintrag, type NotKurs } from "../../../lib/lernen/notfall";
   import type { KursId } from "../../../lib/lernen/typen";
   import Marke from "../../../components/lernen/Marke.svelte";
   import { wichtigIn } from "../../../lib/lernen/marken";
@@ -147,7 +147,7 @@
 
     <details class="regel">
       <summary><Icon name="info" size={14} />So rechnet der Notfallplan<Icon name="down" size={14} /></summary>
-      {#if kern.length}<p><b>Vorweg: die Kernideen.</b> Sie kommen in jedem Fach zuerst, egal wie viele Punkte je Stunde sie bringen. Eigene Punkte zählen sie nicht – die stecken in den Lektionen, die sie verdichten –, ihre Zeit geht aber von der Lernzeit ab.</p>{/if}
+      {#if kern.length}<p><b>Vorweg: die Kernideen.</b> Sie kommen in jedem Fach zuerst, egal wie viele Punkte je Stunde sie bringen. Sie zählen vorsichtig: Sitzt eine Kernidee, rechnet der Plan mit {Math.round(KERN * 100)} % der Klausurpunkte, die sie laut Klausurkarte aufschließt. Den Rest holen die Lektionen dahinter.</p>{/if}
       <p>An jeder Lektion hängen Klausurpunkte, die du noch nicht sicher hast. Geteilt durch die Zeit für einen Durchgang (lesen und einmal abfragen) ergibt das ihre Punkte je Stunde. Was eine Lektion voraussetzt, kommt mit.</p>
       <ol>
         <li><b>Über die Bestehensgrenze.</b> Jedes Fach, das unter {Math.round(BESTEHEN * 100)} % liegt, bekommt die Lektionen mit den meisten Punkten je Stunde, bis es die Grenze erreicht – zuerst das Fach, das dafür am wenigsten Zeit braucht. So bestehen mit der vorhandenen Zeit möglichst viele Fächer.</li>
@@ -202,7 +202,7 @@
               <li class:vorgezogen={e.stufe === 0} class:kernidee={istKern(e)}><a href={link(k, e)}>
                 <span class="nr num">{i + 1}</span>
                 <span class="lt"><b>{@html mdZeile(e.l.titel)}</b><small>{#if istKern(e)}<em class="ke">Kernidee</em>{:else if e.stufe === 0}<em>vorgezogen</em>{/if}{istKern(e) ? "Schritt 1" : e.teil || kapTitel(e.kapitel)} · {e.gelesen ? `nur noch ${e.fragenOffen} ${e.fragenOffen === 1 ? "Frage" : "Fragen"} abfragen` : "neu"}{#if k.kurs.marken && wichtigIn(e.l).length}<span class="lw-m"><Marke marke={wichtigIn(e.l)} legende={k.kurs.marken} /></span>{/if}</small></span>
-                <span class="lz num"><b title={istKern(e) ? "Klausurpunkte, die diese Kernidee aufschließt – sie zählen bei den Lektionen dahinter" : undefined}>{e.punkte >= 0.05 ? `${pkt(e.punkte)} P.` : istKern(e) ? (e.l.kern?.punkte ? `≈ ${pkt(e.l.kern.punkte)} P.` : "Kernidee") : "Grundlage"}</b><small>{dauer(e.min)}</small></span>
+                <span class="lz num"><b title={istKern(e) ? "Punkte, die diese Kernidee vorsichtig gerechnet sichert (60 % ihrer Punkte laut Klausurkarte)" : undefined}>{e.punkte >= 0.05 ? `${pkt(e.punkte)} P.` : istKern(e) ? "sitzt" : "Grundlage"}</b><small>{dauer(e.min)}</small></span>
               </a></li>
             {/each}
           </ol>
