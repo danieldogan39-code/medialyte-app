@@ -1,7 +1,7 @@
 {
   "name": "medialyte-app",
   "private": true,
-  "version": "0.23.1",
+  "version": "0.24.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -26,6 +26,7 @@
     "@tauri-apps/plugin-process": "2.4.0",
     "@tauri-apps/plugin-updater": "2.14.0",
     "fflate": "^0.8.3",
-    "katex": "^0.16.47"
+    "katex": "^0.16.47",
+    "pdfjs-dist": "^6.5.438"
   }
 }
