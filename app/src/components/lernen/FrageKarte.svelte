@@ -165,7 +165,7 @@
       {#each frage.elemente as [e, g], i}
         <div class="zo__z" class:r={ergebnis && zu[i] === g} class:f={ergebnis && zu[i] !== g}>
           <span class="md">{@html mdZeile(e)}</span>
-          <div class="seg">{#each frage.gruppen as gr, j}<button class:an={zu[i] === j} onclick={() => { if (!ergebnis) { const z = [...zu]; z[i] = j; zu = z; } }} disabled={!!ergebnis}>{gr}</button>{/each}</div>
+          <div class="seg">{#each frage.gruppen as gr, j}<button class:an={zu[i] === j} onclick={() => { if (!ergebnis) { const z = [...zu]; z[i] = j; zu = z; } }} disabled={!!ergebnis}>{@html mdZeile(gr)}</button>{/each}</div>
         </div>
       {/each}
     </div>
