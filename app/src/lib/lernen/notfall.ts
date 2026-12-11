@@ -12,7 +12,7 @@
 //    der anderen auf, ohne selbst zu bestehen – und „genau 50 Punkte, wenn alles sitzt“ ist kein sicheres Bestehen.
 //    Welches Fach zurücksteht, kann man auch selbst festlegen (NotEingabe.hinten) – oder keines zurückstellen.
 // Alles andere steht unter „wenn Zeit bleibt“. Ohne Oberfläche, damit es sich testen lässt.
-import { ertrag, klausurStand, restMinuten, teileVon } from "./klausur";
+import { ertrag, klausurStand, restMinuten, sitzt, teileVon } from "./klausur";
 import type { Kurs, KursId, KursKopf, Lektion, Stand } from "./typen";
 
 /** stufe: 0 = vorgezogen, 1 = zuerst, 2 = wenn Zeit bleibt */
@@ -33,6 +33,9 @@ export const ZIEL = 60;
 /** Anteil der freien Lernzeit, der für Wiederholungen, Fehler und die Simulation frei bleibt.
  *  Gerechnet wird je Lektion ein Durchgang (lesen und einmal abfragen); bis eine Frage sitzt, braucht es zwei bis drei kurze Runden mehr. */
 export const RESERVE = 0.3;
+/** Kernideen zählen vorsichtig: Eine Kernidee, die sitzt, sichert diesen Anteil der Klausurpunkte, die sie laut Klausurkarte aufschließt
+ *  (kern.punkte). Den Rest holen die Lektionen dahinter – deshalb zählen auch ihre Punkte weiter, gedeckelt bei der Höchstpunktzahl. */
+export const KERN = 0.6;
 /** Lektionen, die schon im Kalender vorn stehen, bleiben bei knappen Entscheidungen vorn (und umgekehrt) – sonst springt der Plan hin und her */
 const TREUE = 1.15;
 /** Bei fast gleichem Ertrag gewinnt die Lektion, die im Kurs früher steht (höchstens 8 % Vorsprung) – so bleibt der Plan dort in Kursreihenfolge, wo es keinen echten Unterschied gibt */
@@ -69,22 +72,31 @@ export function voraussetzungen(k: Kurs): Map<string, string[]> {
   return out;
 }
 
+/** Punkte einer Kernidee im Notfallplan: gesamt = KERN · kern.punkte, offen = was davon nach dem Lernstand ihrer Fragen noch nicht sitzt */
+export function kernPunkte(k: Kurs, l: Lektion, stand: Record<string, Stand>) {
+  const gesamt = KERN * (l.kern?.punkte ?? 0), wert = l.fragen.length ? l.fragen.reduce((n, f) => n + sitzt(stand[`${k.id}/${l.id}/${f.id}`]), 0) / l.fragen.length : 0;
+  return { gesamt, offen: gesamt * (1 - wert) };
+}
+
 export function notfallplan(ein: NotEingabe): Notfallplan {
   const vor = new Set(ein.vor ?? []);
   const kurse = ein.kurse.filter((x) => x.klausur > ein.jetzt).sort((a, b) => a.klausur - b.klausur).map((x) => {
     const ks = klausurStand(x.kurs, ein.stand), ert = ertrag(x.kurs, ein.stand), davor = voraussetzungen(x.kurs), posten = new Map<string, Posten>();
     const anzahl = x.kurs.kapitel.reduce((n, c) => n + c.lektionen.length, 0);
-    let nr = 0;
+    let nr = 0, kernJetzt = 0;
     for (const c of x.kurs.kapitel) for (const l of c.lektionen) {
       nr++;
-      const e = ert.get(l.id)!, min = restMinuten(x.kurs, l, ein.stand), gelesen = !!ein.stand[`gelesen:${x.kopf.id}/${l.id}`];
+      const e0 = ert.get(l.id)!, min = restMinuten(x.kurs, l, ein.stand), gelesen = !!ein.stand[`gelesen:${x.kopf.id}/${l.id}`];
+      // Kernidee: ihre Punkte laut Klausurkarte, vorsichtig gewichtet, offen nach dem Lernstand ihrer Fragen
+      const kp = l.art === "kern" ? kernPunkte(x.kurs, l, ein.stand) : null, e = kp ? { ...e0, gesamt: kp.gesamt, offen: kp.offen } : e0;
+      if (kp) kernJetzt += kp.gesamt - kp.offen;
       if (min <= 0) continue;
       const halt = ein.halten?.get(`${x.kopf.id}/${l.id}`);
       posten.set(l.id, { kid: x.kopf.id, l, kapitel: c.titel, kapitelId: c.id, nr, punkte: e.offen, gesamt: e.gesamt, min, dichte: (e.offen / min) * 60, stufe: 2, gelesen, teil: e.teile[0]?.titel ?? "", fragenOffen: e.fragenOffen,
         treue: (halt === 1 ? TREUE : halt === 2 ? 1 / TREUE : 1) * (1 + ORDNUNG * (1 - nr / anzahl)), davor: gelesen ? [] : davor.get(l.id) ?? [], drin: false });
     }
     const k: NotKurs = { kid: x.kopf.id, kopf: x.kopf, kurs: x.kurs, klausur: x.klausur, frei: Math.floor(x.frei * (1 - RESERVE)), bekommt: 0, bedarf: [...posten.values()].filter((p) => p.punkte >= 0.005 || p.l.art === "kern").reduce((n, p) => n + p.min, 0),
-      jetzt: ks.punkte, mitPlan: ks.punkte, max: ks.max, belegt: teileVon(x.kurs).sicher, hinten: false, zuerst: [], spaeter: [], ohne: [] };
+      jetzt: Math.min(ks.max, ks.punkte + kernJetzt), mitPlan: Math.min(ks.max, ks.punkte + kernJetzt), max: ks.max, belegt: teileVon(x.kurs).sicher, hinten: false, zuerst: [], spaeter: [], ohne: [] };
     return { k, posten, frueh: [] as { bis: number; min: number }[] };   // frueh: Minuten, die vor einem Zwischenziel liegen müssen
   });
 
@@ -107,7 +119,7 @@ export function notfallplan(ein: NotEingabe): Notfallplan {
     }
     return true;
   };
-  const nimm = (k: NotKurs, pk: Posten[], stufe: 0 | 1) => { for (const p of pk) { p.drin = true; p.stufe = stufe; k.bekommt += p.min; k.mitPlan += p.punkte; } };
+  const nimm = (k: NotKurs, pk: Posten[], stufe: 0 | 1) => { for (const p of pk) { p.drin = true; p.stufe = stufe; k.bekommt += p.min; k.mitPlan = Math.min(k.max, k.mitPlan + p.punkte); } };
   /** das ergiebigste Paket eines Fachs, das noch passt */
   const bestes = (x: (typeof kurse)[number]) => {
     let best: { pk: Posten[]; w: number } | null = null;
