@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { legendePaare } from "../../lib/lernen/formeln";
   // Ein Baustein einer Lektion: Text, Merksatz, Formel, Rechenbeispiel, typischer Fehler, Klausurtipp, Tabelle, Grafik, Begriffe
   import Icon from "../Icon.svelte";
   import Grafik from "./Grafik.svelte";
@@ -23,7 +24,7 @@
   <div class="formel">
     {#if b.name}<span class="kopf">{@html mdZeile(b.name)}</span>{/if}
     <div class="f">{@html tex(b.tex, true)}</div>
-    {#if b.legende}<dl>{#each b.legende as [z, e]}<dt>{@html mdZeile(z)}</dt><dd>{@html mdZeile(e)}</dd>{/each}</dl>{/if}
+    {#if legendePaare(b.legende)}<dl>{#each legendePaare(b.legende) ?? [] as [z, e]}<dt>{@html mdZeile(z)}</dt><dd>{@html mdZeile(e)}</dd>{/each}</dl>{/if}
   </div>
 {:else if b.t === "beispiel"}
   <section class="box bsp">
