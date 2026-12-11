@@ -104,7 +104,7 @@ function klausuraufbau(id: string, k: Kurs) {
 function baustein(o: string, b: Baustein) {
   switch (b.t) {
     case "text": case "merke": case "fehler": case "klausur": case "quelle": formeln(o, b.md); if (!b.md.trim()) F(o, "leerer Baustein"); break;
-    case "formel": try { katex.renderToString(b.tex, { throwOnError: true, displayMode: true, strict: "ignore" }); } catch (e: any) { F(o, `Formel: ${String(e.message).slice(0, 140)}`); } for (const [a, c] of b.legende ?? []) { formeln(o, a); formeln(o, c); } break;
+    case "formel": try { katex.renderToString(b.tex, { throwOnError: true, displayMode: true, strict: "ignore" }); } catch (e: any) { F(o, `Formel: ${String(e.message).slice(0, 140)}`); } if (b.legende !== undefined && !(Array.isArray(b.legende) && b.legende.every((x: unknown) => Array.isArray(x) && x.length === 2 && x.every((y) => typeof y === "string")))) { F(o, "Formel: legende muss eine Liste von Paaren [Zeichen, Bedeutung] sein"); break; } for (const [a, c] of b.legende ?? []) { formeln(o, a); formeln(o, c); } break;
     case "beispiel": formeln(o, b.aufgabe); b.schritte.forEach((s) => formeln(o, s)); formeln(o, b.ergebnis); if (!b.schritte.length) F(o, "Beispiel ohne Schritte"); break;
     case "tabelle": b.zeilen.forEach((z, i) => { if (z.length !== b.kopf.length) F(o, `Tabelle Zeile ${i + 1}: ${z.length} statt ${b.kopf.length} Spalten`); z.forEach((c) => typeof c === "string" && formeln(o, c)); }); break;
     case "grafik": grafik(o, b.g); formeln(o, b.unter); break;

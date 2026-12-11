@@ -104,7 +104,7 @@
               <div><b><Icon name="search" size={13} />Woran du sie in der Klausur erkennst</b><ul>{#each lw.erkennen as t, i (i)}<li>{@html mdZeile(t)}</li>{/each}</ul></div>
               <div><b><Icon name="key" size={13} />So merkst du sie dir</b><ul>{#each lw.merken as t, i (i)}<li>{@html mdZeile(t)}</li>{/each}</ul></div>
             </div>
-            <div class="lw-weg"><b><Icon name="check" size={13} />So eignest du sie dir an</b><ol>{#each lw.aneignen as t, i (i)}<li>{@html mdZeile(t)}</li>{/each}</ol></div>
+            <div class="lw-weg"><b><Icon name="check" size={13} />So eignest du sie dir an</b><ol>{#each lw.aneignen as t, i (i)}<li>{@html mdZeile(t.replace(/^\s*\d+[.)]\s+/, ""))}</li>{/each}</ol></div>
             <p class="lw-hilft"><b>Was sie dir bringt</b>{@html mdZeile(lw.hilft)}</p>
           </section>
         {/if}
