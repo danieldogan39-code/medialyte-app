@@ -4,6 +4,13 @@
 import { erzeuge } from "./generator";
 import type { Frage, Kapitel, Kurs, KursId, Lektion, Stand } from "./typen";
 
+/** Legende einer Formel als Paare [Zeichen, Bedeutung] – auch wenn sie in einer Datei als bloßer Text steht (dann eine Zeile ohne Zeichen) */
+export function legendePaare(x: unknown): [string, string][] | undefined {
+  if (typeof x === "string") return x.trim() ? [["", x]] : undefined;
+  if (!Array.isArray(x)) return undefined;
+  const p = x.filter((y): y is [unknown, unknown] => Array.isArray(y) && y.length >= 2).map(([a, b]) => [String(a ?? ""), String(b ?? "")] as [string, string]);
+  return p.length ? p : undefined;
+}
 export type Formel = { name: string; tex: string; legende?: [string, string][]; fs: boolean | null };
 export type BlattLektion = { kapitel: Kapitel; l: Lektion; formeln: Formel[]; merke: { titel?: string; md: string }[]; drin: string | null; nicht: string | null };
 export type Werkzeug = { schluessel: string; kid: KursId; kapitel: Kapitel; l: Lektion; name: string; tex: string | null; blatt: BlattLektion };
@@ -22,7 +29,7 @@ export function formelblatt(k: Kurs): BlattLektion[] {
   for (const kapitel of k.kapitel) for (const l of kapitel.lektionen) {
     const formeln: Formel[] = [], merke: { titel?: string; md: string }[] = []; let drin: string | null = null, nicht: string | null = null;
     for (const x of l.inhalt) {
-      if (x.t === "formel") { if (l.art !== "kern" || !sonst.has(gleich(x.tex))) formeln.push({ name: x.name ?? "", tex: x.tex, legende: x.legende, fs: inFs(x.name ?? "") }); }
+      if (x.t === "formel") { if (l.art !== "kern" || !sonst.has(gleich(x.tex))) formeln.push({ name: x.name ?? "", tex: x.tex, legende: legendePaare(x.legende), fs: inFs(x.name ?? "") }); }
       else if (x.t === "merke") merke.push({ titel: x.titel, md: x.md });
       else if (x.t === "klausur" && /\*\*Formelsammlung:\*\*/.test(x.md)) {
         drin = /\*\*Formelsammlung:\*\*\s*([\s\S]*?)(?=\n\s*\n|\*\*Nicht in der Formelsammlung|$)/.exec(x.md)?.[1]?.trim() || null;
